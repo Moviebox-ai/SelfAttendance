@@ -195,7 +195,10 @@ fun ManageSubscriptionScreen(
                     onPlanSelect = { selectedPlanToUpgrade = it },
                     onSubscribe = {
                         activity?.let { act ->
-                            billingManager.launchBusinessSubscription(act, selectedPlanToUpgrade)
+                            val launched = billingManager.launchBusinessSubscription(act, selectedPlanToUpgrade)
+                            if (!launched) {
+                                Toast.makeText(context, "Google Play Billing is connecting, please try again.", Toast.LENGTH_SHORT).show()
+                            }
                         } ?: run {
                             Toast.makeText(context, "Activity not available", Toast.LENGTH_SHORT).show()
                         }

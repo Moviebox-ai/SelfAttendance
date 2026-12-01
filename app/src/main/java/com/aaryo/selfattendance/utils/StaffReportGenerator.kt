@@ -249,11 +249,14 @@ object StaffReportGenerator {
             val safeMonth = monthYear.replace(Regex("[^a-zA-Z0-9_-]"), "_")
             val fileName = "SalarySlip_${safeEmpName}_${safeMonth}.pdf"
             val file = File(docsDir, fileName)
-            val outputStream = FileOutputStream(file)
-            pdfDocument.writeTo(outputStream)
-            outputStream.flush()
-            outputStream.close()
-            pdfDocument.close()
+            try {
+                FileOutputStream(file).use { outputStream ->
+                    pdfDocument.writeTo(outputStream)
+                    outputStream.flush()
+                }
+            } finally {
+                pdfDocument.close()
+            }
 
             // Open Share Intent
             val uri: Uri = getFileUri(context, file)
@@ -407,11 +410,14 @@ object StaffReportGenerator {
             val safeMonth = monthYear.replace(Regex("[^a-zA-Z0-9_-]"), "_")
             val fileName = "Master_Payroll_${safeMonth}.pdf"
             val file = File(docsDir, fileName)
-            val outputStream = FileOutputStream(file)
-            pdfDocument.writeTo(outputStream)
-            outputStream.flush()
-            outputStream.close()
-            pdfDocument.close()
+            try {
+                FileOutputStream(file).use { outputStream ->
+                    pdfDocument.writeTo(outputStream)
+                    outputStream.flush()
+                }
+            } finally {
+                pdfDocument.close()
+            }
 
             val uri: Uri = getFileUri(context, file)
 

@@ -47,6 +47,8 @@ import com.aaryo.selfattendance.data.local.PreferencesManager
 import com.aaryo.selfattendance.data.repository.ReferralEntry
 import com.aaryo.selfattendance.data.repository.ReferralRepository
 import com.aaryo.selfattendance.data.repository.RewardRepository
+import com.aaryo.selfattendance.security.CoinSecurityEngine
+import com.aaryo.selfattendance.security.RateLimiter
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 import com.aaryo.selfattendance.ads.AdsController
@@ -311,11 +313,15 @@ https://play.google.com/store/apps/details?id=com.aaryo.selfattendance
                                     }
                                     context.startActivity(waIntent)
                                 } catch (_: Exception) {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, professionalShareText)
+                                    try {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, professionalShareText)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share via WhatsApp"))
+                                    } catch (_: Exception) {
+                                        scope.launch { snack.showSnackbar("Share karne ke liye koi app uplabdh nahi hai.") }
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share via WhatsApp"))
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -352,11 +358,15 @@ https://play.google.com/store/apps/details?id=com.aaryo.selfattendance
 
                             Button(
                                 onClick = {
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, professionalShareText)
+                                    try {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, professionalShareText)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Share Invitation via"))
+                                    } catch (_: Exception) {
+                                        scope.launch { snack.showSnackbar("Share karne ke liye koi app uplabdh nahi hai.") }
                                     }
-                                    context.startActivity(Intent.createChooser(intent, "Share Invitation via"))
                                 },
                                 modifier = Modifier.weight(1f),
                                 shape    = RoundedCornerShape(10.dp),
@@ -420,6 +430,11 @@ https://play.google.com/store/apps/details?id=com.aaryo.selfattendance
                                     }
                                     if (code == myCode) {
                                         scope.launch { snack.showSnackbar("Apna khud ka code use nahi kar sakte") }
+                                        return@Button
+                                    }
+                                    val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.REFERRAL_SUBMIT)
+                                    if (rateCheck is RateLimiter.Result.Blocked) {
+                                        scope.launch { snack.showSnackbar(rateCheck.userMessage) }
                                         return@Button
                                     }
                                     submitting = true
@@ -515,6 +530,11 @@ https://play.google.com/store/apps/details?id=com.aaryo.selfattendance
                     if (pendingRewards > 0) {
                         Button(
                             onClick = {
+                                val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.REFERRAL_COLLECT)
+                                if (rateCheck is RateLimiter.Result.Blocked) {
+                                    scope.launch { snack.showSnackbar(rateCheck.userMessage) }
+                                    return@Button
+                                }
                                 collectLoading = true
                                 scope.launch {
                                     try {
@@ -531,6 +551,7 @@ https://play.google.com/store/apps/details?id=com.aaryo.selfattendance
                                                 prefs2.coinBalance      = prefs2.coinBalance + collected
                                                 prefs2.totalCoinsEarned = prefs2.totalCoinsEarned + collected
                                             }
+                                            CoinSecurityEngine.updateSignature(prefs2, prefs2.coinBalance, prefs2.totalCoinsEarned)
                                             pendingRewards          = 0
                                             referrals = ReferralRepository.loadMyReferrals()
                                             snack.showSnackbar("$collected AX Coins aapke balance mein add ho gaye!")

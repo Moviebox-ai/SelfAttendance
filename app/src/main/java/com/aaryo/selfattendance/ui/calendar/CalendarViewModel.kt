@@ -12,6 +12,7 @@ import com.aaryo.selfattendance.data.repository.AuthRepository
 import com.aaryo.selfattendance.data.repository.ProfileRepository
 import com.aaryo.selfattendance.review.InAppReviewManager
 import com.aaryo.selfattendance.review.ReviewMilestone
+import com.aaryo.selfattendance.security.RateLimiter
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -120,6 +121,12 @@ class CalendarViewModel(
             val uid  = authRepo.currentUser()?.uid ?: return@launch
             val date = dateOverride ?: selectedDate ?: return@launch
 
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.ATTENDANCE_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _saveError.value = rateCheck.userMessage
+                return@launch
+            }
+
             val standardHours = profile?.standardHours ?: 8.0
 
             val workedHours = when (status) {
@@ -181,6 +188,11 @@ class CalendarViewModel(
     fun deleteAttendance(date: String) {
         viewModelScope.launch {
             val uid = authRepo.currentUser()?.uid ?: return@launch
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.ATTENDANCE_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _saveError.value = rateCheck.userMessage
+                return@launch
+            }
             try {
                 attendanceRepo.deleteAttendance(uid, date)
             } catch (e: Exception) {

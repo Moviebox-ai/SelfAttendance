@@ -136,8 +136,12 @@ fun StaffListScreen(
                             },
                             onCall = {
                                 if (emp.phone.isNotBlank()) {
-                                    val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${emp.phone}"))
-                                    context.startActivity(intent)
+                                    try {
+                                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${emp.phone}"))
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {
+                                        android.widget.Toast.makeText(context, "No phone dialer available", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             }
                         )

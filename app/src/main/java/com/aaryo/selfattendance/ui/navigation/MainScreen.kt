@@ -60,6 +60,11 @@ fun MainScreen(
                 popUpTo(Routes.DASHBOARD) { inclusive = false }
                 launchSingleTop = true
             }
+            Routes.SETTINGS -> navController.navigate(Routes.SETTINGS) {
+                popUpTo(Routes.DASHBOARD) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
             Routes.DASHBOARD -> {
                 navController.popBackStack(route = Routes.DASHBOARD, inclusive = false)
             }

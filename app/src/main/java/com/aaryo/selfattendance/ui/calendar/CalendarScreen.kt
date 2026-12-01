@@ -37,6 +37,8 @@ import com.aaryo.selfattendance.data.model.Attendance
 import com.aaryo.selfattendance.domain.SalaryCalculator
 import com.aaryo.selfattendance.ads.AdsController
 import com.aaryo.selfattendance.data.remote.RemoteConfigManager
+import com.aaryo.selfattendance.data.repository.RewardRepository
+import com.aaryo.selfattendance.security.CoinSecurityEngine
 import com.aaryo.selfattendance.ui.dashboard.DashboardViewModel
 import com.aaryo.selfattendance.ui.rewards.CoinFlipDialog
 import com.aaryo.selfattendance.ui.shared.MonthViewModel
@@ -403,20 +405,16 @@ fun CalendarScreen(navController: NavController) {
                             prefs.lastAttendanceCoinDate = todayStr
                             prefs.coinBalance            = prefs.coinBalance + coins
                             prefs.totalCoinsEarned       = prefs.totalCoinsEarned + coins
+                            CoinSecurityEngine.updateSignature(prefs, prefs.coinBalance, prefs.totalCoinsEarned)
                             attendanceCoinsEarned        = coins
                             showAttendanceCoinDialog     = true
                             // Sync to Firestore in background.
                             CoroutineScope(Dispatchers.IO).launch {
                                 try {
-                                    val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@launch
-                                    FirebaseFirestore.getInstance()
-                                        .collection("users").document(uid)
-                                        .set(mapOf("rewards" to mapOf(
-                                            "coinBalance"            to FieldValue.increment(coins.toLong()),
-                                            "totalCoinsEarned"       to FieldValue.increment(coins.toLong()),
-                                            "lastAttendanceCoinDate" to prefs.lastAttendanceCoinDate,
-                                            "updatedAt"              to System.currentTimeMillis()
-                                        )), SetOptions.merge()).await()
+                                    RewardRepository.awardBonusCoins(
+                                        coinsDelta = coins,
+                                        lastAttendanceCoinDate = prefs.lastAttendanceCoinDate
+                                    )
                                 } catch (e: Exception) {
                                     FirebaseCrashlytics.getInstance().recordException(e)
                                 }

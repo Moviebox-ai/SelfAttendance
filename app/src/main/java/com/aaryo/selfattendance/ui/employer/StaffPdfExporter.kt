@@ -151,13 +151,18 @@ object StaffPdfExporter {
             val dir = File(context.cacheDir, "salary_slips")
             if (!dir.exists()) dir.mkdirs()
 
-            val fileName = "SalarySlip_${employee.name.replace(" ", "_")}_${payout.monthYear}.pdf"
+            val safeName = employee.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").ifBlank { "Staff" }
+            val safeMonth = payout.monthYear.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            val fileName = "SalarySlip_${safeName}_${safeMonth}.pdf"
             val file = File(dir, fileName)
-            val outputStream = FileOutputStream(file)
-            doc.writeTo(outputStream)
-            outputStream.flush()
-            outputStream.close()
-            doc.close()
+            try {
+                FileOutputStream(file).use { outputStream ->
+                    doc.writeTo(outputStream)
+                    outputStream.flush()
+                }
+            } finally {
+                doc.close()
+            }
 
             val uri: Uri = FileProvider.getUriForFile(
                 context,
@@ -173,9 +178,13 @@ object StaffPdfExporter {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(Intent.createChooser(shareIntent, "Share Salary Slip").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
+            try {
+                context.startActivity(Intent.createChooser(shareIntent, "Share Salary Slip").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+            } catch (_: Exception) {
+                android.widget.Toast.makeText(context, "No app available to share PDF", android.widget.Toast.LENGTH_SHORT).show()
+            }
 
         } catch (e: Exception) {
             e.printStackTrace()

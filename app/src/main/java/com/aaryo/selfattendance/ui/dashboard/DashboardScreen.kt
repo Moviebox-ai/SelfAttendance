@@ -46,6 +46,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.firestore.SetOptions
 import com.aaryo.selfattendance.data.repository.RewardRepository
+import com.aaryo.selfattendance.security.CoinSecurityEngine
 import com.aaryo.selfattendance.ui.navigation.Routes
 import com.aaryo.selfattendance.ui.rewards.CoinFlipDialog
 import kotlinx.coroutines.launch
@@ -104,24 +105,15 @@ fun DashboardScreen(navController: NavController) {
             prefs.lastDailyLoginDate    = today
             prefs.coinBalance           = prefs.coinBalance + coins
             prefs.totalCoinsEarned      = prefs.totalCoinsEarned + coins
+            CoinSecurityEngine.updateSignature(prefs, prefs.coinBalance, prefs.totalCoinsEarned)
             dailyCoinsEarned            = coins
             showDailyLoginDialog        = true
-            // Sync new balance to Firestore in the background.
-            // FieldValue.increment(coins) — an atomic server-side delta — instead
-            // of writing the absolute local value. Previously, if the same
-            // account was open on two devices, whichever write landed second
-            // would overwrite the first and silently lose coins.
             scope.launch {
                 try {
-                    val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@launch
-                    FirebaseFirestore.getInstance()
-                        .collection("users").document(uid)
-                        .set(mapOf("rewards" to mapOf(
-                            "coinBalance"          to FieldValue.increment(coins.toLong()),
-                            "totalCoinsEarned"     to FieldValue.increment(coins.toLong()),
-                            "lastDailyLoginDate"   to prefs.lastDailyLoginDate,
-                            "updatedAt"            to System.currentTimeMillis()
-                        )), SetOptions.merge()).await()
+                    RewardRepository.awardBonusCoins(
+                        coinsDelta = coins,
+                        lastDailyLoginDate = prefs.lastDailyLoginDate
+                    )
                 } catch (e: Exception) {
                     FirebaseCrashlytics.getInstance().recordException(e)
                 }

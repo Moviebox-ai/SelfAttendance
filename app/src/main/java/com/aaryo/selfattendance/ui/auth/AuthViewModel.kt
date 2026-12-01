@@ -7,6 +7,7 @@ import com.aaryo.selfattendance.data.local.PreferencesManager
 import com.aaryo.selfattendance.data.repository.AuthRepository
 import com.aaryo.selfattendance.data.repository.ProfileRepository
 import com.aaryo.selfattendance.data.repository.RewardRepository
+import com.aaryo.selfattendance.security.RateLimiter
 import com.aaryo.selfattendance.ui.navigation.Routes
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,13 @@ class AuthViewModel(
             return
         }
 
+        RateLimiter.init(prefs.context)
+        val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.AUTH_LOGIN)
+        if (rateCheck is RateLimiter.Result.Blocked) {
+            _errorMessage.value = rateCheck.userMessage
+            return
+        }
+
         viewModelScope.launch {
 
             _loading.value = true
@@ -71,6 +79,7 @@ class AuthViewModel(
                 )
 
                 result.onSuccess {
+                    RateLimiter.reset(RateLimiter.Action.AUTH_LOGIN)
                     checkUserProfile(navController, prefs)
                 }.onFailure {
                     _errorMessage.value = it.message ?: "Login failed"
@@ -96,6 +105,13 @@ class AuthViewModel(
 
         if (email.isBlank() || password.isBlank()) {
             _errorMessage.value = "Email and password required"
+            return
+        }
+
+        RateLimiter.init(prefs.context)
+        val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.AUTH_REGISTER)
+        if (rateCheck is RateLimiter.Result.Blocked) {
+            _errorMessage.value = rateCheck.userMessage
             return
         }
 
@@ -155,6 +171,12 @@ class AuthViewModel(
         navController: NavController,
         prefs: PreferencesManager
     ) {
+        RateLimiter.init(prefs.context)
+        val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.AUTH_GOOGLE)
+        if (rateCheck is RateLimiter.Result.Blocked) {
+            _errorMessage.value = rateCheck.userMessage
+            return
+        }
 
         viewModelScope.launch {
 

@@ -12,10 +12,15 @@ package com.aaryo.selfattendance
   import androidx.activity.compose.setContent
   import androidx.activity.enableEdgeToEdge
   import androidx.activity.result.contract.ActivityResultContracts
+  import androidx.compose.foundation.layout.Box
+  import androidx.compose.foundation.layout.fillMaxSize
+  import androidx.compose.foundation.layout.navigationBarsPadding
   import androidx.compose.material3.SnackbarHost
   import androidx.compose.material3.SnackbarHostState
   import androidx.compose.material3.SnackbarResult
   import androidx.compose.runtime.*
+  import androidx.compose.ui.Alignment
+  import androidx.compose.ui.Modifier
   import androidx.core.content.ContextCompat
   import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
   import androidx.fragment.app.FragmentActivity
@@ -42,7 +47,6 @@ import com.aaryo.selfattendance.security.BiometricGate
   import com.aaryo.selfattendance.utils.NetworkMonitor
   import com.google.firebase.crashlytics.FirebaseCrashlytics
   import kotlinx.coroutines.launch
-  import androidx.lifecycle.compose.collectAsStateWithLifecycle
   import com.aaryo.selfattendance.billing.BillingManager
   import com.aaryo.selfattendance.ui.components.SubscriptionCelebrationDialog
 
@@ -122,8 +126,6 @@ import com.aaryo.selfattendance.security.BiometricGate
           requestNotificationPermission()
           handleSecurityChecks()
 
-          try { IntegrityCheck(this).check() } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
-
           ConsentManager.requestConsent(this) { initAds() }
 
           setContent {
@@ -144,25 +146,31 @@ import com.aaryo.selfattendance.security.BiometricGate
               val isForceBlocked by updateManager.isForceUpdateBlocked.collectAsStateWithLifecycle()
 
               SelfAttendanceTheme(appTheme = appTheme, darkTheme = darkMode) {
+                  Box(modifier = Modifier.fillMaxSize()) {
+                      if (isForceBlocked) {
+                          ForceUpdateScreen(
+                              onRetryCheck = { checkAndTriggerAutoUpdate() }
+                          )
+                      } else if (biometricRequired() && isAppLocked) {
+                          BiometricGate { _isAppLocked.value = false }
+                      } else {
+                          AppNavGraph(notificationStartScreen = notifScreen)
+                      }
 
-                  if (isForceBlocked) {
-                      ForceUpdateScreen(
-                          onRetryCheck = { checkAndTriggerAutoUpdate() }
+                      celebrationSku?.let { sku ->
+                          SubscriptionCelebrationDialog(
+                              sku = sku,
+                              onDismiss = { celebrationSku = null }
+                          )
+                      }
+
+                      SnackbarHost(
+                          hostState = snackbarHostState,
+                          modifier = Modifier
+                              .align(Alignment.BottomCenter)
+                              .navigationBarsPadding()
                       )
-                  } else if (biometricRequired() && isAppLocked) {
-                      BiometricGate { _isAppLocked.value = false }
-                  } else {
-                      AppNavGraph(notificationStartScreen = notifScreen)
                   }
-
-                  celebrationSku?.let { sku ->
-                      SubscriptionCelebrationDialog(
-                          sku = sku,
-                          onDismiss = { celebrationSku = null }
-                      )
-                  }
-
-                  SnackbarHost(hostState = snackbarHostState)
               }
           }
       }

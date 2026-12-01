@@ -11,6 +11,36 @@ const USERS_COLLECTION = "users";
 const TRIAL_DURATION_DAYS = 7;
 const TRIAL_DURATION_MS = TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000;
 
+// Server-side per-UID sliding-window rate limiter (12 calls / 60s)
+// plus write-throttle so repeated pings don't churn Firestore writes.
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX_CALLS = 12;
+const VERIFY_PING_MIN_INTERVAL_MS = 60 * 1000;
+const uidCallTimestamps = new Map();
+
+function enforceServerRateLimit(uid, nowMs) {
+  const cutoff = nowMs - RATE_LIMIT_WINDOW_MS;
+  const recent = (uidCallTimestamps.get(uid) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= RATE_LIMIT_MAX_CALLS) {
+    const oldest = recent[0];
+    const retryAfterSec = Math.max(1, Math.ceil((oldest + RATE_LIMIT_WINDOW_MS - nowMs) / 1000));
+    throw new HttpsError(
+      "resource-exhausted",
+      `Too many verification requests. Please wait ${retryAfterSec} seconds and try again.`
+    );
+  }
+  recent.push(nowMs);
+  uidCallTimestamps.set(uid, recent);
+  // Bounded memory hygiene for long-lived instances
+  if (uidCallTimestamps.size > 5000) {
+    for (const [key, list] of uidCallTimestamps.entries()) {
+      if (!list.length || list[list.length - 1] <= cutoff) {
+        uidCallTimestamps.delete(key);
+      }
+    }
+  }
+}
+
 /**
  * verifyUserTrial - Firebase Cloud Function (Callable)
  *
@@ -42,7 +72,10 @@ exports.verifyUserTrial = onCall(
     const email = request.auth.token.email || null;
     const nowServerTimeMs = Date.now();
 
-    console.log(`[verifyUserTrial] Checking trial for UID: ${uid}, Email: ${email}`);
+    // 2. Enforce server-side per-UID rate limit
+    enforceServerRateLimit(uid, nowServerTimeMs);
+
+    console.log(`[verifyUserTrial] Checking trial for UID: ${uid}`);
 
     try {
       const trialDocRef = db.collection(TRIAL_COLLECTION).document(uid);
@@ -133,16 +166,22 @@ exports.verifyUserTrial = onCall(
         await batch.commit();
         console.log(`[verifyUserTrial] Created new authoritative trial record for UID: ${uid} starting at ${trialStartTimeMs}`);
       } else {
-        // Update last verification ping
-        try {
-          await trialDocRef.set(
-            {
-              lastVerifiedAt: Timestamp.fromMillis(nowServerTimeMs),
-            },
-            { merge: true }
-          );
-        } catch (pingErr) {
-          console.warn("[verifyUserTrial] Failed to update lastVerifiedAt:", pingErr.message);
+        // Throttle lastVerifiedAt writes to at most once per minute per UID
+        const lastVerifiedMs = trialSnap.exists
+          ? convertToMillis(trialSnap.data().lastVerifiedAt)
+          : null;
+        const shouldPing = !lastVerifiedMs || (nowServerTimeMs - lastVerifiedMs) >= VERIFY_PING_MIN_INTERVAL_MS;
+        if (shouldPing) {
+          try {
+            await trialDocRef.set(
+              {
+                lastVerifiedAt: Timestamp.fromMillis(nowServerTimeMs),
+              },
+              { merge: true }
+            );
+          } catch (pingErr) {
+            console.warn("[verifyUserTrial] Failed to update lastVerifiedAt:", pingErr.message);
+          }
         }
       }
 

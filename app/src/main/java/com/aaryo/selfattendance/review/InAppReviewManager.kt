@@ -173,13 +173,17 @@ class InAppReviewManager(private val context: Context) {
             }
             context.startActivity(marketIntent)
         } catch (e: ActivityNotFoundException) {
-            val webIntent = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                val webIntent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(webIntent)
+            } catch (ex: Exception) {
+                Log.w(TAG, "No Play Store or browser app available to open listing", ex)
             }
-            context.startActivity(webIntent)
         }
     }
 }

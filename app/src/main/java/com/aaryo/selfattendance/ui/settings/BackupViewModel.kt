@@ -7,11 +7,11 @@ import com.aaryo.selfattendance.data.local.PreferencesManager
 import com.aaryo.selfattendance.data.repository.AttendanceRepository
 import com.aaryo.selfattendance.data.repository.AuthRepository
 import com.aaryo.selfattendance.data.repository.BackupRepository
+import com.aaryo.selfattendance.security.RateLimiter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
 
 class BackupViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -32,34 +32,32 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     private val _restoreCompleted = MutableStateFlow(false)
     val restoreCompleted: StateFlow<Boolean> = _restoreCompleted.asStateFlow()
 
-    // meaning the backup rate-limiting was completely dead code. Users could spam backup
-    // repeatedly with no cooldown. Now enforced: 30-minute cooldown after a successful
-    // backup or restore so accidental double-taps and rapid-fire requests are blocked.
+    // Persisted 30-minute cooldown across restarts via RateLimiter so rapid-fire
+    // cloud backup/restore requests are blocked and auto-unlocked when elapsed.
     private val _isBackupLocked = MutableStateFlow(false)
     val isBackupLocked: StateFlow<Boolean> = _isBackupLocked.asStateFlow()
 
-    /** Epoch ms of the last successful backup or restore. */
-    private var lastBackupOrRestoreAt: Long = 0L
-    private val BACKUP_COOLDOWN_MS = 30 * 60 * 1_000L  // 30 minutes
+    init {
+        RateLimiter.init(application.applicationContext)
+        refreshLockState()
+    }
 
-    /** Returns how many minutes remain in the cooldown, or 0 if the cooldown has elapsed. */
-    private fun cooldownMinutesRemaining(): Long {
-        val elapsed = System.currentTimeMillis() - lastBackupOrRestoreAt
-        val remaining = BACKUP_COOLDOWN_MS - elapsed
-        return if (remaining > 0) TimeUnit.MILLISECONDS.toMinutes(remaining) + 1 else 0
+    private fun refreshLockState() {
+        _isBackupLocked.value =
+            RateLimiter.remainingCooldownMs(RateLimiter.Action.CLOUD_BACKUP_RESTORE) > 0L
     }
 
     fun backup() {
-        // Guard: enforce cooldown so the user cannot spam cloud writes
-        if (_isBackupLocked.value) {
-            val mins = cooldownMinutesRemaining()
+        // Refresh and check persistent rate limit before running cloud writes
+        val check = RateLimiter.checkOnly(RateLimiter.Action.CLOUD_BACKUP_RESTORE)
+        if (check is RateLimiter.Result.Blocked) {
+            _isBackupLocked.value = true
             _isError.value = false
-            _message.value = if (mins > 0)
-                "Please wait $mins more minute(s) before backing up again."
-            else
-                "Backup cooldown active. Please wait a moment."
+            val waitText = RateLimiter.formatWaitTime(check.retryAfterMs)
+            _message.value = "Please wait $waitText before backing up again."
             return
         }
+        _isBackupLocked.value = false
 
         viewModelScope.launch {
             _loading.value = true
@@ -79,8 +77,8 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
 
                 backupRepo.backupAttendance(uid, attendanceList)
 
-                // Start cooldown after a successful backup
-                lastBackupOrRestoreAt = System.currentTimeMillis()
+                // Start persistent 30-minute cooldown after a confirmed successful backup
+                RateLimiter.recordAttempt(RateLimiter.Action.CLOUD_BACKUP_RESTORE)
                 _isBackupLocked.value = true
 
                 _isError.value = false
@@ -96,16 +94,16 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun restore() {
-        // Guard: enforce cooldown so the user cannot spam cloud reads/writes
-        if (_isBackupLocked.value) {
-            val mins = cooldownMinutesRemaining()
+        // Refresh and check persistent rate limit before running cloud reads/writes
+        val check = RateLimiter.checkOnly(RateLimiter.Action.CLOUD_BACKUP_RESTORE)
+        if (check is RateLimiter.Result.Blocked) {
+            _isBackupLocked.value = true
             _isError.value = false
-            _message.value = if (mins > 0)
-                "Please wait $mins more minute(s) before restoring again."
-            else
-                "Restore cooldown active. Please wait a moment."
+            val waitText = RateLimiter.formatWaitTime(check.retryAfterMs)
+            _message.value = "Please wait $waitText before restoring again."
             return
         }
+        _isBackupLocked.value = false
 
         viewModelScope.launch {
             _loading.value = true
@@ -124,8 +122,8 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
                     return@launch
                 }
 
-                // Start cooldown after a successful restore
-                lastBackupOrRestoreAt = System.currentTimeMillis()
+                // Start persistent 30-minute cooldown after a confirmed successful restore
+                RateLimiter.recordAttempt(RateLimiter.Action.CLOUD_BACKUP_RESTORE)
                 _isBackupLocked.value = true
 
                 _isError.value = false
@@ -142,6 +140,13 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun resetAttendance() {
+        val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.RESET_ATTENDANCE)
+        if (rateCheck is RateLimiter.Result.Blocked) {
+            _isError.value = true
+            _message.value = rateCheck.userMessage
+            return
+        }
+
         viewModelScope.launch {
             _loading.value = true
             _message.value = null
@@ -174,13 +179,10 @@ class BackupViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Unlock backup/restore after the cooldown window has elapsed.
-     * Call this from the UI whenever the cooldown timer expires
-     * (e.g. re-entering the screen after 30 minutes).
+     * Refresh the backup/restore lock state from the persisted RateLimiter.
+     * Call this from the UI whenever the Settings screen is resumed or shown.
      */
     fun checkAndClearCooldown() {
-        if (_isBackupLocked.value && cooldownMinutesRemaining() == 0L) {
-            _isBackupLocked.value = false
-        }
+        refreshLockState()
     }
 }

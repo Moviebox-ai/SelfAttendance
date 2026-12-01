@@ -343,9 +343,16 @@ class BillingManager private constructor(context: Context) : PurchasesUpdatedLis
     }
 
     fun launchBusinessSubscription(activity: Activity, productId: String): Boolean {
+        if (BuildConfig.IS_AMAZON) return false
+
         val details = productDetailsMap[productId]
         if (details != null) {
             return launchBillingFlow(activity, details)
+        }
+
+        if (!_isConnected.value) {
+            startConnection()
+            return false
         }
 
         // If not cached yet, query asynchronously and launch
@@ -366,8 +373,28 @@ class BillingManager private constructor(context: Context) : PurchasesUpdatedLis
                 if (found != null) {
                     productDetailsMap[found.productId] = found
                     activity.runOnUiThread {
-                        launchBillingFlow(activity, found)
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            launchBillingFlow(activity, found)
+                        }
                     }
+                } else {
+                    Log.w(TAG, "Product details not found for $productId")
+                    activity.runOnUiThread {
+                        android.widget.Toast.makeText(
+                            activity,
+                            "Subscription plan unavailable right now. Please try again later.",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            } else {
+                Log.w(TAG, "queryProductDetailsAsync failed (${result.responseCode}): ${result.debugMessage}")
+                activity.runOnUiThread {
+                    android.widget.Toast.makeText(
+                        activity,
+                        "Could not connect to Google Play. Please try again.",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -463,6 +490,18 @@ class BillingManager private constructor(context: Context) : PurchasesUpdatedLis
 
                     purchases.forEach { purchase ->
                         if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
+                            if (!purchase.isAcknowledged) {
+                                val ackParams = AcknowledgePurchaseParams.newBuilder()
+                                    .setPurchaseToken(purchase.purchaseToken)
+                                    .build()
+                                billingClient.acknowledgePurchase(ackParams) { ackResult ->
+                                    if (ackResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                                        Log.d(TAG, "Restored purchase acknowledged: ${purchase.products}")
+                                    } else {
+                                        Log.w(TAG, "Failed to acknowledge restored purchase: ${ackResult.debugMessage}")
+                                    }
+                                }
+                            }
                             if (purchase.products.contains(PREMIUM_SUBSCRIPTION_ID)) {
                                 hasPremium = true
                                 matchedSku = PREMIUM_SUBSCRIPTION_ID

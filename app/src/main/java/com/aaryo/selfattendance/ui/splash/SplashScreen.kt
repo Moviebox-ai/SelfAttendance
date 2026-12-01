@@ -51,12 +51,13 @@ fun SplashScreen(
     LaunchedEffect(Unit) { viewModel.checkAppState() }
 
     LaunchedEffect(route) {
-        if (!navigated && route != null) {
+        val targetRoute = route
+        if (!navigated && targetRoute != null) {
             navigated = true
 
             // aur notification se aaye hain, toh route mein extra info
             // AppNavGraph tak pahunchti hai notificationStartScreen ke zariye
-            navController.navigate(route!!) {
+            navController.navigate(targetRoute) {
                 popUpTo(Routes.SPLASH) { inclusive = true }
                 launchSingleTop = true
             }

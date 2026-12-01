@@ -2,6 +2,7 @@ package com.aaryo.selfattendance.data.repository
 
 import android.util.Log
 import com.aaryo.selfattendance.data.model.UserProfile
+import com.aaryo.selfattendance.security.RateLimiter
 import com.aaryo.selfattendance.utils.UniqueIdGenerator
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -78,6 +79,10 @@ class AuthRepository {
     // ---------------- FORGOT PASSWORD ----------------
 
     suspend fun sendPasswordResetEmail(email: String): Result<Unit> {
+        val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.AUTH_PASSWORD_RESET)
+        if (rateCheck is RateLimiter.Result.Blocked) {
+            return Result.failure(Exception(rateCheck.userMessage))
+        }
         return try {
             auth.sendPasswordResetEmail(email).await()
             Result.success(Unit)

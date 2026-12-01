@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.aaryo.selfattendance.data.model.UserProfile
 import com.aaryo.selfattendance.data.repository.AuthRepository
 import com.aaryo.selfattendance.data.repository.ProfileRepository
+import com.aaryo.selfattendance.security.RateLimiter
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -159,6 +160,12 @@ class ProfileViewModel(
     // ── COMMON SAVE/UPDATE ────────────────────────────────────
 
     private fun saveOrUpdate(profile: UserProfile) {
+        val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.PROFILE_UPDATE)
+        if (rateCheck is RateLimiter.Result.Blocked) {
+            _error.value = rateCheck.userMessage
+            return
+        }
+
         viewModelScope.launch {
             _loading.value = true
             _error.value   = null

@@ -387,9 +387,12 @@ fun BusinessPlansBottomSheet(
                             BusinessPlanSelection.SIX_MONTHS -> BillingManager.PRODUCT_ID_BUSINESS_6MONTH
                             BusinessPlanSelection.YEARLY -> BillingManager.PRODUCT_ID_BUSINESS_YEARLY
                         }
-                        billingManager.launchBusinessSubscription(activity, productId)
+                        val launched = billingManager.launchBusinessSubscription(activity, productId)
+                        if (!launched) {
+                            Toast.makeText(context, "Google Play Billing is connecting, please try again.", Toast.LENGTH_SHORT).show()
+                        }
                     } else {
-                        Toast.makeText(context, "Opening Google Play checkout...", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Unable to open Google Play checkout.", Toast.LENGTH_SHORT).show()
                     }
                 },
                 modifier = Modifier

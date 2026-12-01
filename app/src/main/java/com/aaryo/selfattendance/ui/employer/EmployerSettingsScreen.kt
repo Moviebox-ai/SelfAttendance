@@ -41,8 +41,10 @@ import com.aaryo.selfattendance.billing.BusinessTrialManager
 import com.aaryo.selfattendance.data.local.PreferencesManager
 import com.aaryo.selfattendance.notifications.AppNotificationManager
 import com.aaryo.selfattendance.notifications.ReminderScheduler
+import com.aaryo.selfattendance.security.RateLimiter
 import com.aaryo.selfattendance.ui.navigation.Routes
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val RoyalBlue = Color(0xFF2563EB)
@@ -89,6 +91,7 @@ fun EmployerSettingsScreen(
     var showBackupSuccessDialog by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(viewModel.snackBarMessage) {
         viewModel.snackBarMessage.collect { msg ->
@@ -703,6 +706,13 @@ fun EmployerSettingsScreen(
 
                         OutlinedButton(
                             onClick = {
+                                val backupCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BACKUP_SYNC)
+                                if (backupCheck is RateLimiter.Result.Blocked) {
+                                    coroutineScope.launch {
+                                        snackbarHostState.showSnackbar(backupCheck.userMessage)
+                                    }
+                                    return@OutlinedButton
+                                }
                                 ReminderScheduler.scheduleAutoBackup(context)
                                 showBackupSuccessDialog = true
                             },
@@ -984,8 +994,10 @@ fun EmployerSettingsScreen(
                         prefs.clearUserData()
                         FirebaseAuth.getInstance().signOut()
                         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                        intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                        context.startActivity(intent)
+                        intent?.let {
+                            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            context.startActivity(it)
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonRed),
                     shape = RoundedCornerShape(10.dp)

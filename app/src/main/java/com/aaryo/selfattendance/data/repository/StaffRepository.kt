@@ -232,7 +232,11 @@ class StaffRepository(context: Context) {
         val bonus = existingPayout?.bonus ?: 0.0
 
         // Deductions: advances + PF/ESI default + other deductions
-        val totalAdvances = advances.sumOf { it.amount }
+        val totalAdvances = if (existingPayout?.paymentStatus == StaffSalaryPayout.STATUS_PAID) {
+            existingPayout.totalAdvancesDeducted
+        } else {
+            advances.sumOf { it.amount }
+        }
         val defaultStatutoryDeductions = employee.pfDeduction + employee.esiDeduction
         val otherDeductions = existingPayout?.otherDeductions ?: defaultStatutoryDeductions
 

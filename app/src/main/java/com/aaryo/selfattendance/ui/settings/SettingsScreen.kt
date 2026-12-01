@@ -72,6 +72,7 @@ import com.aaryo.selfattendance.data.remote.RemoteConfigManager
 import com.aaryo.selfattendance.data.repository.AttendanceRepository
 import com.aaryo.selfattendance.data.repository.RewardRepository
 import com.aaryo.selfattendance.security.CoinSecurityEngine
+import com.aaryo.selfattendance.security.RateLimiter
 import com.aaryo.selfattendance.data.repository.AuthRepository
 import com.aaryo.selfattendance.data.repository.ProfileRepository
 import com.aaryo.selfattendance.ui.theme.AppTheme
@@ -105,6 +106,9 @@ fun SettingsScreen(navController: NavController) {
     val restoreCompleted by backupViewModel.restoreCompleted.collectAsState()
     val isBackupLocked   by backupViewModel.isBackupLocked.collectAsState()
 
+    LaunchedEffect(Unit) {
+        backupViewModel.checkAndClearCooldown()
+    }
     LaunchedEffect(backupMessage) {
         backupMessage?.let { snackbarHostState.showSnackbar(it); backupViewModel.clearMessage() }
     }
@@ -113,8 +117,10 @@ fun SettingsScreen(navController: NavController) {
             backupViewModel.clearRestoreFlag()
             kotlinx.coroutines.delay(1500)
             val i = context.packageManager.getLaunchIntentForPackage(context.packageName)
-            i?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            context.startActivity(i)
+            i?.let {
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                context.startActivity(it)
+            }
         }
     }
 
@@ -162,6 +168,7 @@ fun SettingsScreen(navController: NavController) {
                 // Only override local prefs if Firebase value is more recent
                 if (unlocks.coinBalance > prefManager.coinBalance) {
                     prefManager.coinBalance = unlocks.coinBalance
+                    CoinSecurityEngine.updateSignature(prefManager, prefManager.coinBalance, prefManager.totalCoinsEarned)
                     axCoinBalance = unlocks.coinBalance
                 }
                 // Each theme unlocks independently — merge in every per-theme
@@ -257,6 +264,11 @@ fun SettingsScreen(navController: NavController) {
 
                                     // Immediately trigger export after month picked
                                     if (isSalarySlipExporting) return@clickable
+                                    val exportCheck = RateLimiter.checkAndConsume(RateLimiter.Action.PDF_EXPORT)
+                                    if (exportCheck is RateLimiter.Result.Blocked) {
+                                        scope.launch { snackbarHostState.showSnackbar(exportCheck.userMessage) }
+                                        return@clickable
+                                    }
                                     isSalarySlipExporting = true
                                     val uid = FirebaseAuth.getInstance().currentUser?.uid
                                     if (uid == null) {
@@ -303,9 +315,11 @@ fun SettingsScreen(navController: NavController) {
                                                                 putExtra(android.content.Intent.EXTRA_SUBJECT, "Salary Slip - $monthLabel")
                                                                 addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                             }
-                                                            context.startActivity(android.content.Intent.createChooser(shareIntent, "Share Salary Slip via").apply {
-                                                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                            })
+                                                            try {
+                                                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share Salary Slip via").apply {
+                                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                })
+                                                            } catch (_: Exception) {}
                                                         } catch (e: Exception) {
                                                             snackbarHostState.showSnackbar("Salary slip export failed: ${e.message ?: "Try again."}")
                                                         } finally {
@@ -325,9 +339,11 @@ fun SettingsScreen(navController: NavController) {
                                                     putExtra(android.content.Intent.EXTRA_SUBJECT, "Salary Slip - $monthLabel")
                                                     addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                 }
-                                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share Salary Slip via").apply {
-                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                })
+                                                try {
+                                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share Salary Slip via").apply {
+                                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    })
+                                                } catch (_: Exception) {}
                                                 isSalarySlipExporting = false
                                             }
                                         } catch (_: Exception) {
@@ -462,8 +478,10 @@ fun SettingsScreen(navController: NavController) {
                                 if (result.isSuccess) {
                                     // Navigate to login screen
                                     val i = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                                    i?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                    context.startActivity(i)
+                                    i?.let {
+                                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                        context.startActivity(it)
+                                    }
                                 } else {
                                     isDeletingAccount = false
                                     showDeleteAccountDialog = false
@@ -537,19 +555,27 @@ fun SettingsScreen(navController: NavController) {
                 TextButton(
                     enabled = !isReauthing && reauthPassword.isNotBlank(),
                     onClick = {
+                        val reauthCheck = RateLimiter.checkAndConsume(RateLimiter.Action.AUTH_REAUTH)
+                        if (reauthCheck is RateLimiter.Result.Blocked) {
+                            reauthError = reauthCheck.userMessage
+                            return@TextButton
+                        }
                         isReauthing = true
                         scope.launch {
                             val email = currentUser?.email ?: ""
                             val reAuthResult = authRepository.reAuthenticateEmail(email, reauthPassword)
                             if (reAuthResult.isSuccess) {
+                                RateLimiter.reset(RateLimiter.Action.AUTH_REAUTH)
                                 // Re-auth succeeded — retry account deletion
                                 val deleteResult = authRepository.deleteAccount()
                                 isReauthing = false
                                 showReauthDialog = false
                                 if (deleteResult.isSuccess) {
                                     val i = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                                    i?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                                    context.startActivity(i)
+                                    i?.let {
+                                        it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                        context.startActivity(it)
+                                    }
                                 } else {
                                     snackbarHostState.showSnackbar(
                                         context.getString(R.string.settings_delete_failed)
@@ -939,6 +965,11 @@ fun SettingsScreen(navController: NavController) {
                             return@GeneralSettingsRow
                         }
                         if (isPdfExporting) return@GeneralSettingsRow
+                        val pdfRateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.PDF_EXPORT)
+                        if (pdfRateCheck is RateLimiter.Result.Blocked) {
+                            scope.launch { snackbarHostState.showSnackbar(pdfRateCheck.userMessage) }
+                            return@GeneralSettingsRow
+                        }
                         isPdfExporting = true
                         val uid = FirebaseAuth.getInstance().currentUser?.uid
                         if (uid == null) {
@@ -969,9 +1000,11 @@ fun SettingsScreen(navController: NavController) {
                                                     putExtra(android.content.Intent.EXTRA_SUBJECT, "Self Attendance Report")
                                                     addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                 }
-                                                context.startActivity(android.content.Intent.createChooser(shareIntent, "Share PDF via").apply {
-                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                })
+                                                try {
+                                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share PDF via").apply {
+                                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    })
+                                                } catch (_: Exception) {}
                                             } catch (e: Exception) {
                                                 snackbarHostState.showSnackbar("PDF export failed: ${e.message ?: "Try again."}")
                                             } finally {
@@ -988,9 +1021,11 @@ fun SettingsScreen(navController: NavController) {
                                         putExtra(android.content.Intent.EXTRA_SUBJECT, "Self Attendance Report")
                                         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(android.content.Intent.createChooser(shareIntent, "Share PDF via").apply {
-                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    })
+                                    try {
+                                        context.startActivity(android.content.Intent.createChooser(shareIntent, "Share PDF via").apply {
+                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        })
+                                    } catch (_: Exception) {}
                                     isPdfExporting = false
                                 }
                             } catch (_: Exception) {
@@ -1044,7 +1079,13 @@ fun SettingsScreen(navController: NavController) {
                         title      = stringResource(R.string.settings_terms),
                         subtitle   = "Read terms and conditions",
                         showDivider = true
-                    ) { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://sites.google.com/view/self-terms-and-conditions/home"))) }
+                    ) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://sites.google.com/view/self-terms-and-conditions/home")))
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "No browser app found to open link", Toast.LENGTH_SHORT).show()
+                        }
+                    }
 
                     GeneralSettingsRow(
                         icon       = Icons.Default.Info,
@@ -1127,8 +1168,10 @@ fun SettingsScreen(navController: NavController) {
                         prefManager.clearUserData()
                         FirebaseAuth.getInstance().signOut()
                         val i = context.packageManager.getLaunchIntentForPackage(context.packageName)
-                        i?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                        context.startActivity(i)
+                        i?.let {
+                            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            context.startActivity(it)
+                        }
                     }
                 }
             }
@@ -1612,50 +1655,55 @@ private fun ThemePickerDialog(
                             label         = "themeColor"
                         )
 
-                        Box(
-                            modifier = Modifier
-                                .size(60.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (unlocked) color else color.copy(alpha = 0.35f))
-                                .border(
-                                    width = if (selected) 3.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                .clickable {
-                                    if (unlocked) {
-                                        onApplyTheme(theme)
-                                    } else {
-                                        // Roll a fresh random price every time this theme's
-                                        // unlock dialog is opened — never a fixed price.
-                                        unlockCostAx = Random.nextInt(450, 1001)
-                                        unlockTarget = theme
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            when {
-                                !unlocked -> Icon(Icons.Default.Lock, null, tint = Color.White)
-                                selected  -> Icon(Icons.Default.Check, null, tint = Color.White)
-                            }
-                            // Theme emoji in bottom-right corner
-                            Text(
-                                theme.emoji,
-                                fontSize = 11.sp,
+                            Box(
                                 modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(3.dp)
+                                    .size(60.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (unlocked) color else color.copy(alpha = 0.35f))
+                                    .border(
+                                        width = if (selected) 3.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .clickable {
+                                        if (unlocked) {
+                                            onApplyTheme(theme)
+                                        } else {
+                                            // Roll a fresh random price every time this theme's
+                                            // unlock dialog is opened — never a fixed price.
+                                            unlockCostAx = Random.nextInt(450, 1001)
+                                            unlockTarget = theme
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    !unlocked -> Icon(Icons.Default.Lock, null, tint = Color.White)
+                                    selected  -> Icon(Icons.Default.Check, null, tint = Color.White)
+                                }
+                                // Theme emoji in bottom-right corner
+                                Text(
+                                    theme.emoji,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(3.dp)
+                                )
+                            }
+
+                            // Theme name below swatch
+                            Text(
+                                theme.displayName.substringBefore(" "),
+                                style     = MaterialTheme.typography.labelSmall,
+                                textAlign = TextAlign.Center,
+                                color     = MaterialTheme.colorScheme.onSurface,
+                                modifier  = Modifier.fillMaxWidth()
                             )
                         }
-
-                        // Theme name below swatch
-                        Text(
-                            theme.displayName.substringBefore(" "),
-                            style     = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center,
-                            color     = MaterialTheme.colorScheme.onSurface,
-                            modifier  = Modifier.fillMaxWidth()
-                        )
                     }
                 }
             }

@@ -184,13 +184,17 @@ object ReferralRepository {
 
                 @Suppress("UNCHECKED_CAST")
                 val rewards      = userSnap.get("rewards") as? Map<String, Any>
-                val currentBal   = (rewards?.get("coinBalance")      as? Long)?.toInt() ?: 0
-                val currentTotal = (rewards?.get("totalCoinsEarned") as? Long)?.toInt() ?: 0
+                val currentBal   = (rewards?.get("coinBalance")      as? Number)?.toInt()
+                    ?: (userSnap.get("axCoins") as? Number)?.toInt()
+                    ?: 0
+                val currentTotal = (rewards?.get("totalCoinsEarned") as? Number)?.toInt() ?: 0
+                val updatedBal   = currentBal + REFERRAL_REWARD_COINS
 
                 transaction.update(
                     userDocRef,
                     mapOf(
-                        "rewards.coinBalance"      to currentBal + REFERRAL_REWARD_COINS,
+                        "axCoins"                  to updatedBal,
+                        "rewards.coinBalance"      to updatedBal,
                         "rewards.totalCoinsEarned" to currentTotal + REFERRAL_REWARD_COINS,
                         "rewards.updatedAt"        to System.currentTimeMillis()
                     )
@@ -270,14 +274,17 @@ object ReferralRepository {
                         val userSnap = transaction.get(userDocRef)
                         @Suppress("UNCHECKED_CAST")
                         val rewards = userSnap.get("rewards") as? Map<String, Any>
-                        val currentBalance = (rewards?.get("coinBalance") as? Long)?.toInt() ?: 0
-                        val currentTotal   = (rewards?.get("totalCoinsEarned") as? Long)?.toInt() ?: 0
+                        val currentBalance = (rewards?.get("coinBalance") as? Number)?.toInt()
+                            ?: (userSnap.get("axCoins") as? Number)?.toInt()
+                            ?: 0
+                        val currentTotal   = (rewards?.get("totalCoinsEarned") as? Number)?.toInt() ?: 0
+                        val updatedBalance = currentBalance + REFERRAL_REWARD_COINS
 
                         transaction.update(
                             userDocRef,
                             mapOf(
-                                "axCoins"                  to FieldValue.increment(REFERRAL_REWARD_COINS.toLong()),
-                                "rewards.coinBalance"      to currentBalance + REFERRAL_REWARD_COINS,
+                                "axCoins"                  to updatedBalance,
+                                "rewards.coinBalance"      to updatedBalance,
                                 "rewards.totalCoinsEarned" to currentTotal   + REFERRAL_REWARD_COINS,
                                 "rewards.updatedAt"        to System.currentTimeMillis()
                             )

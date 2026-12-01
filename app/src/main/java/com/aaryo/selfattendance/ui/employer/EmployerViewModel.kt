@@ -9,6 +9,7 @@ import com.aaryo.selfattendance.data.model.StaffAdvance
 import com.aaryo.selfattendance.data.model.StaffAttendance
 import com.aaryo.selfattendance.data.model.StaffSalaryPayout
 import com.aaryo.selfattendance.data.repository.StaffRepository
+import com.aaryo.selfattendance.security.RateLimiter
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -128,6 +129,11 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
 
     fun saveEmployee(employee: Employee, onComplete: (() -> Unit)? = null) {
         viewModelScope.launch {
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BULK_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
             try {
                 repository.saveEmployee(employee)
                 _snackBarMessage.emit("Employee saved successfully")
@@ -140,6 +146,11 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteEmployee(id: Long) {
         viewModelScope.launch {
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BULK_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
             try {
                 repository.deleteEmployee(id)
                 _snackBarMessage.emit("Employee deleted")
@@ -159,6 +170,11 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         notes: String = ""
     ) {
         viewModelScope.launch {
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BULK_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
             try {
                 repository.markAttendance(
                     employeeId = employeeId,
@@ -184,6 +200,11 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         onComplete: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_MONEY_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
             try {
                 val netPayable = (payout.grossSalary - (payout.allowance) + allowance + bonus - payout.totalAdvancesDeducted - otherDeductions).coerceAtLeast(0.0)
                 val status = when {
@@ -211,6 +232,11 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
 
     fun markAllPresent() {
         viewModelScope.launch {
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BULK_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
             try {
                 val empList = activeEmployees.value
                 if (empList.isNotEmpty()) {
@@ -229,6 +255,11 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
 
     fun addAdvance(employeeId: Long, amount: Double, reason: String, date: String, onComplete: (() -> Unit)? = null) {
         viewModelScope.launch {
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_MONEY_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
             try {
                 repository.addAdvance(
                     employeeId = employeeId,
@@ -285,9 +316,17 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         onComplete: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_MONEY_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
             try {
-                val isFullyPaid = paidAmount >= payout.netPayable
-                val status = if (isFullyPaid) StaffSalaryPayout.STATUS_PAID else StaffSalaryPayout.STATUS_PARTIAL
+                val status = when {
+                    paidAmount >= payout.netPayable -> StaffSalaryPayout.STATUS_PAID
+                    paidAmount > 0.0 -> StaffSalaryPayout.STATUS_PARTIAL
+                    else -> StaffSalaryPayout.STATUS_PENDING
+                }
                 val todayStr = LocalDate.now().format(dateFormatter)
 
                 val updatedPayout = payout.copy(

@@ -208,6 +208,54 @@ object RewardRepository {
         }
     }
 
+    // ── Award daily login / attendance bonus coins transactionally ────────────
+
+    suspend fun awardBonusCoins(
+        coinsDelta: Int,
+        lastDailyLoginDate: String? = null,
+        lastAttendanceCoinDate: String? = null
+    ) {
+        val currentUid = uid ?: return
+        try {
+            val userRef = db.collection("users").document(currentUid)
+            db.runTransaction { txn ->
+                val snap = txn.get(userRef)
+                @Suppress("UNCHECKED_CAST")
+                val rewardsSnap = snap.get("rewards") as? Map<String, Any>
+                val trueBalance = (rewardsSnap?.get("coinBalance") as? Number)?.toLong()
+                    ?: (snap.get("axCoins") as? Number)?.toLong()
+                    ?: 0L
+                val trueTotalEarned = (rewardsSnap?.get("totalCoinsEarned") as? Number)?.toLong() ?: 0L
+                val newBalance = (trueBalance + coinsDelta).coerceAtLeast(0L)
+                val newTotalEarned = if (coinsDelta > 0) trueTotalEarned + coinsDelta else trueTotalEarned
+
+                val rewardsMap = mutableMapOf<String, Any>(
+                    "coinBalance"      to newBalance,
+                    "totalCoinsEarned" to newTotalEarned,
+                    "updatedAt"        to System.currentTimeMillis()
+                )
+                if (!lastDailyLoginDate.isNullOrBlank()) {
+                    rewardsMap["lastDailyLoginDate"] = lastDailyLoginDate
+                }
+                if (!lastAttendanceCoinDate.isNullOrBlank()) {
+                    rewardsMap["lastAttendanceCoinDate"] = lastAttendanceCoinDate
+                }
+
+                txn.set(
+                    userRef,
+                    mapOf(
+                        "axCoins" to newBalance,
+                        "rewards" to rewardsMap
+                    ),
+                    SetOptions.merge()
+                )
+                null
+            }.await()
+        } catch (e: Exception) {
+            Log.e(TAG, "awardBonusCoins failed: ${e.message}")
+        }
+    }
+
     // ── Save leaderboard streak ───────────────────────────────────────────────
 
     suspend fun saveStreak(currentStreak: Int, bestStreak: Int) {
@@ -288,10 +336,10 @@ object RewardRepository {
             @Suppress("UNCHECKED_CAST")
             val premium = doc.get("premiumUnlocks") as? Map<String, Any>
             if (premium != null) {
-                val rRestore = (premium["restoreUntilMs"] as? Long) ?: 0L
-                val rReset   = (premium["resetUntilMs"]   as? Long) ?: 0L
-                val rPdf     = (premium["pdfUntilMs"]     as? Long) ?: 0L
-                val rSalary  = (premium["salaryUntilMs"]  as? Long) ?: 0L
+                val rRestore = (premium["restoreUntilMs"] as? Number)?.toLong() ?: 0L
+                val rReset   = (premium["resetUntilMs"]   as? Number)?.toLong() ?: 0L
+                val rPdf     = (premium["pdfUntilMs"]     as? Number)?.toLong() ?: 0L
+                val rSalary  = (premium["salaryUntilMs"]  as? Number)?.toLong() ?: 0L
                 if (rRestore > prefs.premRestoreUnlockUntilMs)     prefs.premRestoreUnlockUntilMs     = rRestore
                 if (rReset   > prefs.premResetUnlockUntilMs)       prefs.premResetUnlockUntilMs       = rReset
                 if (rPdf     > prefs.premPdfExportUnlockUntilMs)   prefs.premPdfExportUnlockUntilMs   = rPdf
@@ -302,7 +350,7 @@ object RewardRepository {
                 @Suppress("UNCHECKED_CAST")
                 val rThemeUnlocks = premium["themeUnlocks"] as? Map<String, Any>
                 rThemeUnlocks?.forEach { (themeKey, value) ->
-                    val rUntil = (value as? Long) ?: 0L
+                    val rUntil = (value as? Number)?.toLong() ?: 0L
                     if (rUntil > prefs.themeUnlockUntilMs(themeKey)) {
                         prefs.setThemeUnlockUntilMs(themeKey, rUntil)
                     }
@@ -416,16 +464,16 @@ object RewardRepository {
             val rewards = doc.get("rewards") as? Map<String, Any>
             @Suppress("UNCHECKED_CAST")
             val themeUnlocks = (map["themeUnlocks"] as? Map<String, Any>)
-                ?.mapValues { (_, v) -> (v as? Long) ?: 0L } ?: emptyMap()
+                ?.mapValues { (_, v) -> (v as? Number)?.toLong() ?: 0L } ?: emptyMap()
             PremiumUnlockData(
                 coinBalance     = (rewards?.get("coinBalance") as? Number)?.toInt()
                     ?: (doc.get("axCoins") as? Number)?.toInt()
                     ?: 0,
                 themeUnlocks    = themeUnlocks,
-                restoreUntilMs  = (map["restoreUntilMs"] as? Long) ?: 0L,
-                resetUntilMs    = (map["resetUntilMs"]   as? Long) ?: 0L,
-                pdfUntilMs      = (map["pdfUntilMs"]     as? Long) ?: 0L,
-                salaryUntilMs   = (map["salaryUntilMs"]  as? Long) ?: 0L
+                restoreUntilMs  = (map["restoreUntilMs"] as? Number)?.toLong() ?: 0L,
+                resetUntilMs    = (map["resetUntilMs"]   as? Number)?.toLong() ?: 0L,
+                pdfUntilMs      = (map["pdfUntilMs"]     as? Number)?.toLong() ?: 0L,
+                salaryUntilMs   = (map["salaryUntilMs"]  as? Number)?.toLong() ?: 0L
             )
         } catch (e: Exception) {
             Log.e(TAG, "loadPremiumUnlocks failed: ${e.message}")

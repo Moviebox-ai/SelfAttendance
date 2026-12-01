@@ -99,6 +99,9 @@ fun EmployerMainScreen() {
             composable(Routes.EMPLOYER_SETTINGS) {
                 EmployerSettingsScreen(navController = navController)
             }
+            composable(Routes.PRIVACY_SETTINGS) {
+                com.aaryo.selfattendance.ui.settings.PrivacySettingsScreen(navController = navController)
+            }
         }
     }
 }

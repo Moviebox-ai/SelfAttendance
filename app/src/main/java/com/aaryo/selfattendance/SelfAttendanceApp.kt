@@ -9,6 +9,7 @@ import com.aaryo.selfattendance.data.remote.RemoteConfigManager
 import com.aaryo.selfattendance.notifications.AppNotificationManager
 import com.aaryo.selfattendance.utils.LocaleManager
 import com.aaryo.selfattendance.notifications.ReminderScheduler
+import com.aaryo.selfattendance.security.RateLimiter
 import com.aaryo.selfattendance.utils.AppValidator
 import com.google.firebase.FirebaseApp
 import com.google.firebase.crashlytics.FirebaseCrashlytics
@@ -45,6 +46,7 @@ class SelfAttendanceApp : Application() {
         super.onCreate()
         cleanCorruptedWebViewCache()
         installGlobalCrashHandler()
+        RateLimiter.init(this)
         initFirebase()
         initCrashlytics()
         initAdsSystem()

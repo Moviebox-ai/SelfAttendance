@@ -63,7 +63,7 @@ fun SalaryPayrollScreen(
         val map = mutableMapOf<Long, StaffSalaryPayout>()
         employees.forEach { emp ->
             val existing = payouts.find { it.employeeId == emp.id }
-            if (existing != null) {
+            if (existing != null && existing.paymentStatus == StaffSalaryPayout.STATUS_PAID) {
                 map[emp.id] = existing
             } else {
                 val calculated = viewModel.getCalculatedPayout(emp.id, selectedMonth)

@@ -637,6 +637,8 @@ object AdsController {
         // before its callback fires, silently dropping the ad request (same
         // root cause documented on AdsController.pendingNativeAdLoader).
         var pendingLoader by remember { mutableStateOf<AdLoader?>(null) }
+        var isDisposed by remember { mutableStateOf(false) }
+        var retryRunnable by remember { mutableStateOf<Runnable?>(null) }
 
         /**
          * Ab exponential backoff ke saath multiple retries hoti hain,
@@ -644,10 +646,15 @@ object AdsController {
          * Har retry ke baad retryTick++ hota hai jo LaunchedEffect re-run karta hai.
          */
         LaunchedEffect(mobileAdsReady, retryTick) {
-            if (!mobileAdsReady) return@LaunchedEffect
+            if (!mobileAdsReady || isDisposed) return@LaunchedEffect
             val appCtx = context.applicationContext
             val loader = AdLoader.Builder(appCtx, nativeId)
                 .forNativeAd { ad ->
+                    if (isDisposed) {
+                        ad.destroy()
+                        pendingLoader = null
+                        return@forNativeAd
+                    }
                     freshAd?.destroy()
                     freshAd = ad
                     pendingLoader = null
@@ -663,16 +670,20 @@ object AdsController {
                     override fun onAdFailedToLoad(error: LoadAdError) {
                         Log.w(TAG, "FreshNative load failed (attempt ${retryTick + 1}): ${error.message}")
                         pendingLoader = null
+                        if (isDisposed) return
                         val delayMs = minOf(
                             RETRY_BASE_MS * (1L shl retryTick),
                             INLINE_RETRY_MAX_MS
                         )
                         Log.d(TAG, "FreshNative retry #${retryTick + 1} in ${delayMs / 1000}s")
-                        handler.postDelayed({
-                            if (freshAd == null && isAdsEnabled && mobileAdsReady) {
+                        retryRunnable?.let { handler.removeCallbacks(it) }
+                        val runnable = Runnable {
+                            if (!isDisposed && freshAd == null && isAdsEnabled && mobileAdsReady) {
                                 retryTick++
                             }
-                        }, delayMs)
+                        }
+                        retryRunnable = runnable
+                        handler.postDelayed(runnable, delayMs)
                     }
                 })
                 .build()
@@ -683,6 +694,10 @@ object AdsController {
 
         DisposableEffect(Unit) {
             onDispose {
+                isDisposed = true
+                retryRunnable?.let { handler.removeCallbacks(it) }
+                retryRunnable = null
+                pendingLoader = null
                 freshAd?.destroy()
                 freshAd = null
             }

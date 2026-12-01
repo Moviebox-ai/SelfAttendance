@@ -574,16 +574,17 @@ fun RewardsScreen(navController: NavController) {
             if (showConfetti) ConfettiOverlay()
 
             // Reward dialog — coin flip for wins, simple dialog for losses
-            if (showDialog && wonSegment != null) {
-                val seg = wonSegment!!
-                if (!seg.isBad) {
-                    CoinFlipDialog(
-                        coinsWon = seg.axCoins,
-                        label    = "${seg.label} ${seg.subLabel} aapke balance mein add ho gaye!",
-                        onClaim  = { showDialog = false }
-                    )
-                } else {
-                    RewardWonDialog(segment = seg, onClaim = { showDialog = false })
+            if (showDialog) {
+                wonSegment?.let { seg ->
+                    if (!seg.isBad) {
+                        CoinFlipDialog(
+                            coinsWon = seg.axCoins,
+                            label    = "${seg.label} ${seg.subLabel} aapke balance mein add ho gaye!",
+                            onClaim  = { showDialog = false }
+                        )
+                    } else {
+                        RewardWonDialog(segment = seg, onClaim = { showDialog = false })
+                    }
                 }
             }
         }

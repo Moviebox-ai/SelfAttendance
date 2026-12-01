@@ -60,21 +60,25 @@ object SalarySlipGenerator {
         executor.execute {
             try {
                 val pdf = PdfDocument()
-                val pageInfo = PdfDocument.PageInfo.Builder(
-                    PAGE_W.toInt(), PAGE_H.toInt(), 1
-                ).create()
-                val page = pdf.startPage(pageInfo)
-                val canvas = page.canvas
+                val uri = try {
+                    val pageInfo = PdfDocument.PageInfo.Builder(
+                        PAGE_W.toInt(), PAGE_H.toInt(), 1
+                    ).create()
+                    val page = pdf.startPage(pageInfo)
+                    val canvas = page.canvas
 
-                drawSlip(canvas, profile, attendanceList, month, bonus, deductions, currencySymbol)
+                    drawSlip(canvas, profile, attendanceList, month, bonus, deductions, currencySymbol)
 
-                pdf.finishPage(page)
+                    pdf.finishPage(page)
 
-                val monthLabel = month.format(DateTimeFormatter.ofPattern("MMM_yyyy"))
-                val fileName = "salary_slip_${monthLabel}.pdf"
+                    val monthLabel = month.format(DateTimeFormatter.ofPattern("MMM_yyyy"))
+                    val fileName = "salary_slip_${monthLabel}.pdf"
 
-                val uri = savePdf(context, pdf, fileName)
-                pdf.close()
+                    savePdf(context, pdf, fileName)
+                } finally {
+                    pdf.close()
+                }
+                val fileName = "salary_slip_${month.format(DateTimeFormatter.ofPattern("MMM_yyyy"))}.pdf"
 
                 mainHandler.post {
                     if (uri != null) {
@@ -506,7 +510,10 @@ object SalarySlipGenerator {
                 )
                 if (!folder.exists()) folder.mkdirs()
                 val file = File(folder, fileName)
-                pdf.writeTo(FileOutputStream(file))
+                FileOutputStream(file).use { stream ->
+                    pdf.writeTo(stream)
+                    stream.flush()
+                }
 
                 FileProvider.getUriForFile(
                     context,

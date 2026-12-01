@@ -94,11 +94,11 @@ fun LeaderboardScreen(navController: NavController) {
             try {
                 if (currentUid.isNotBlank()) {
                     runCatching {
-                        val profile = ProfileRepository().getProfile(currentUid).getOrNull()
-                        if (!profile?.name.isNullOrBlank()) {
-                            userProfileName = profile!!.name
-                        } else if (!auth.currentUser?.displayName.isNullOrBlank()) {
-                            userProfileName = auth.currentUser!!.displayName!!
+                        val profileName = ProfileRepository().getProfile(currentUid).getOrNull()?.name
+                        val authName = auth.currentUser?.displayName
+                        when {
+                            !profileName.isNullOrBlank() -> userProfileName = profileName
+                            !authName.isNullOrBlank() -> userProfileName = authName
                         }
                     }
                 }
@@ -150,7 +150,13 @@ fun LeaderboardScreen(navController: NavController) {
                 name = userProfileName,
                 level = 5,
                 coins = formattedUserCoins,
-                onAddCoins = { navController.navigate(Routes.REWARDS) }
+                onAddCoins = {
+                    if (navController.graph.findNode(Routes.REWARDS) != null) {
+                        navController.navigate(Routes.REWARDS)
+                    } else {
+                        navController.popBackStack()
+                    }
+                }
             )
         }
     ) { innerPadding ->
@@ -239,7 +245,13 @@ fun LeaderboardScreen(navController: NavController) {
                                             .size(22.dp)
                                             .clip(CircleShape)
                                             .background(GoldAccent)
-                                            .clickable { navController.navigate(Routes.REWARDS) },
+                                            .clickable {
+                                                if (navController.graph.findNode(Routes.REWARDS) != null) {
+                                                    navController.navigate(Routes.REWARDS)
+                                                } else {
+                                                    navController.popBackStack()
+                                                }
+                                            },
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
