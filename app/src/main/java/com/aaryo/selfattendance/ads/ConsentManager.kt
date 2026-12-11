@@ -80,10 +80,8 @@ object ConsentManager {
             }
             com.google.android.gms.ads.MobileAds.initialize(activity.applicationContext) {
                 mobileAdsInitialized = true
-                // Signal AdsController so all ad load methods are unblocked
+                // Signal AdsController so all ad load methods (including rewarded) are unblocked
                 AdsController.onMobileAdsReady(activity.applicationContext)
-                // Initialise rewarded ad manager (requires MobileAds ready)
-                AdsController.initRewardedAds(activity.applicationContext)
                 Log.d(TAG, "MobileAds initialized")
                 onDone()
             }

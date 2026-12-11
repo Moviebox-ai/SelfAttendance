@@ -43,8 +43,10 @@ class RewardedAdManager(private val appContext: Context) {
         /** Reward duration — user gets ad-free for 30 minutes. */
         const val AD_FREE_DURATION_MS = 30 * 60 * 1_000L
 
-        private const val RETRY_BASE_MS = 30_000L
-        private const val RETRY_MAX_MS  = 30 * 60 * 1_000L
+        private const val RETRY_BASE_MS        = 30_000L
+        private const val NO_FILL_RETRY_BASE_MS = 2 * 60 * 1_000L  // 2 min base on NO_FILL
+        private const val RETRY_MAX_MS         = 30 * 60 * 1_000L
+        private const val MAX_AUTO_RETRIES     = 4
 
         private val rewardedAdUnitId: String
             get() = if (BuildConfig.DEBUG)
@@ -57,12 +59,31 @@ class RewardedAdManager(private val appContext: Context) {
     private var isLoading = false
     private var retryCount = 0
     private val handler = Handler(Looper.getMainLooper())
+    private val retryRunnable = Runnable {
+        if (rewardedAd == null && !isLoading && AdsController.isAdsEnabled && AdsController.mobileAdsReady) {
+            load()
+        }
+    }
 
     // ── Load ──────────────────────────────────────────────────────────────
 
     fun preload() {
         if (!AdsController.isAdsEnabled || !AdsController.mobileAdsReady) return
         load()
+    }
+
+    private fun scheduleRetry(isNoFill: Boolean) {
+        handler.removeCallbacks(retryRunnable)
+        if (retryCount >= MAX_AUTO_RETRIES) {
+            Log.d(TAG, "Rewarded ad auto-retry limit reached ($MAX_AUTO_RETRIES); will reload on next user request")
+            return
+        }
+        val baseMs = if (isNoFill) NO_FILL_RETRY_BASE_MS else RETRY_BASE_MS
+        val shift = retryCount.coerceIn(0, 5)
+        val delay = minOf(baseMs * (1L shl shift), RETRY_MAX_MS)
+        retryCount++
+        Log.d(TAG, "Scheduling rewarded ad retry #$retryCount in ${delay / 1000}s")
+        handler.postDelayed(retryRunnable, delay)
     }
 
     private fun load() {
@@ -72,6 +93,7 @@ class RewardedAdManager(private val appContext: Context) {
         // (e.g. Remote Config update), rewarded ad keeps reloading silently.
         if (!AdsController.isAdsEnabled || !AdsController.mobileAdsReady) return
         if (isLoading || rewardedAd != null) return
+        handler.removeCallbacks(retryRunnable)
         isLoading = true
         Log.d(TAG, "Loading rewarded ad (attempt ${retryCount + 1})…")
 
@@ -88,14 +110,15 @@ class RewardedAdManager(private val appContext: Context) {
                 }
 
                 override fun onAdFailedToLoad(error: LoadAdError) {
-                    Log.e(TAG, "Rewarded ad load failed (${error.code}): ${error.message}")
+                    val isNoFill = error.code == AdRequest.ERROR_CODE_NO_FILL
+                    if (isNoFill || error.code == AdRequest.ERROR_CODE_NETWORK_ERROR) {
+                        Log.w(TAG, "Rewarded ad unavailable (code ${error.code}): ${error.message}")
+                    } else {
+                        Log.w(TAG, "Rewarded ad load failed (code ${error.code}): ${error.message}")
+                    }
                     rewardedAd = null
                     isLoading  = false
-                    val delay = minOf(RETRY_BASE_MS * (1L shl retryCount), RETRY_MAX_MS)
-                    retryCount++
-                    handler.postDelayed({
-                        if (rewardedAd == null && !isLoading && AdsController.isAdsEnabled) load()
-                    }, delay)
+                    scheduleRetry(isNoFill = isNoFill)
                 }
             }
         )
@@ -130,7 +153,8 @@ class RewardedAdManager(private val appContext: Context) {
     ) {
         val ad = rewardedAd
         if (ad == null) {
-            Log.d(TAG, "Rewarded ad not ready — triggering preload")
+            Log.d(TAG, "Rewarded ad not ready — triggering fresh preload")
+            retryCount = 0
             load()
             onResult(RewardedAdResult.NOT_READY)
             return
@@ -155,10 +179,8 @@ class RewardedAdManager(private val appContext: Context) {
             }
             override fun onAdFailedToShowFullScreenContent(error: AdError) {
                 rewardedAd = null
-                Log.e(TAG, "Rewarded ad show failed: ${error.message}")
-                val delay = minOf(RETRY_BASE_MS * (1L shl retryCount), RETRY_MAX_MS)
-                retryCount++
-                handler.postDelayed({ load() }, delay)
+                Log.w(TAG, "Rewarded ad show failed (code ${error.code}): ${error.message}")
+                scheduleRetry(isNoFill = false)
                 onResult(RewardedAdResult.FAILED)
             }
         }

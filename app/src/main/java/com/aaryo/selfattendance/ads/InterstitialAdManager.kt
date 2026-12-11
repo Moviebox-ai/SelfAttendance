@@ -96,19 +96,20 @@ class InterstitialAdManager(private val context: Context) {
                     override fun onAdFailedToLoad(error: LoadAdError) {
                         interstitialAd = null
                         isLoading      = false
-                        Log.e(TAG, "Interstitial load failed (code ${error.code}): ${error.message}")
+                        Log.w(TAG, "Interstitial unavailable (code ${error.code}): ${error.message}")
                         scheduleRetry()
                     }
                 }
             )
         } catch (e: Exception) {
             isLoading = false
-            Log.e(TAG, "InterstitialAd.load() threw: ${e.message}")
+            Log.w(TAG, "InterstitialAd.load() skipped: ${e.message}")
         }
     }
 
     private fun scheduleRetry() {
-        val delayMs = minOf(RETRY_BASE_MS * (1L shl retryCount), RETRY_MAX_MS)
+        val shift = retryCount.coerceIn(0, 6)
+        val delayMs = minOf(RETRY_BASE_MS * (1L shl shift), RETRY_MAX_MS)
         retryCount++
         Log.d(TAG, "Interstitial retry #$retryCount in ${delayMs / 1000}s")
         handler.postDelayed({
@@ -168,7 +169,7 @@ class InterstitialAdManager(private val context: Context) {
                 }
                 override fun onAdFailedToShowFullScreenContent(error: AdError) {
                     interstitialAd = null
-                    Log.e(TAG, "Interstitial show failed: ${error.message}")
+                    Log.w(TAG, "Interstitial show failed (code ${error.code}): ${error.message}")
                     scheduleRetry()
                 }
             }

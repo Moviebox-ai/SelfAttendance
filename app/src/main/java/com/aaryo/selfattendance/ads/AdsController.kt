@@ -339,7 +339,8 @@ object AdsController {
                     interstitialAd        = null
                     isLoadingInterstitial = false
                     // Exponential backoff retry — never leave the slot permanently empty
-                    val delayMs = minOf(RETRY_BASE_MS * (1L shl interstitialRetryCount), RETRY_MAX_MS)
+                    val shift = interstitialRetryCount.coerceIn(0, 6)
+                    val delayMs = minOf(RETRY_BASE_MS * (1L shl shift), RETRY_MAX_MS)
                     interstitialRetryCount++
                     Log.d(TAG, "AdsController interstitial retry #$interstitialRetryCount in ${delayMs / 1000}s")
                     handler.postDelayed({
@@ -396,9 +397,10 @@ object AdsController {
             }
             override fun onAdFailedToShowFullScreenContent(error: AdError) {
                 interstitialAd = null
-                Log.e(TAG, "Interstitial show failed: ${error.message}")
+                Log.w(TAG, "Interstitial show failed (code ${error.code}): ${error.message}")
                 // Schedule reload with backoff instead of immediate retry
-                val delayMs = minOf(RETRY_BASE_MS * (1L shl interstitialRetryCount), RETRY_MAX_MS)
+                val shift = interstitialRetryCount.coerceIn(0, 6)
+                val delayMs = minOf(RETRY_BASE_MS * (1L shl shift), RETRY_MAX_MS)
                 interstitialRetryCount++
                 handler.postDelayed({ loadInterstitial(activity) }, delayMs)
             }
@@ -448,8 +450,9 @@ object AdsController {
             }
             override fun onAdFailedToShowFullScreenContent(error: AdError) {
                 interstitialAd = null
-                Log.e(TAG, "showInterstitialNow: show failed — calling onFinished anyway: ${error.message}")
-                val delayMs = minOf(RETRY_BASE_MS * (1L shl interstitialRetryCount), RETRY_MAX_MS)
+                Log.w(TAG, "showInterstitialNow: show failed — calling onFinished anyway: ${error.message}")
+                val shift = interstitialRetryCount.coerceIn(0, 6)
+                val delayMs = minOf(RETRY_BASE_MS * (1L shl shift), RETRY_MAX_MS)
                 interstitialRetryCount++
                 handler.postDelayed({ loadInterstitial(activity) }, delayMs)
                 onFinished()
@@ -571,7 +574,8 @@ object AdsController {
                     isLoadingNative = false
                     pendingNativeAdLoader = null
                     // ── FIX: cap at INLINE_RETRY_MAX_MS (5 min) not 30 min ────
-                    val delayMs = minOf(RETRY_BASE_MS * (1L shl nativeRetryCount), INLINE_RETRY_MAX_MS)
+                    val shift = nativeRetryCount.coerceIn(0, 5)
+                    val delayMs = minOf(RETRY_BASE_MS * (1L shl shift), INLINE_RETRY_MAX_MS)
                     nativeRetryCount++
                     Log.d(TAG, "Native retry #$nativeRetryCount in ${delayMs / 1000}s")
                     handler.postDelayed({
@@ -671,8 +675,9 @@ object AdsController {
                         Log.w(TAG, "FreshNative load failed (attempt ${retryTick + 1}): ${error.message}")
                         pendingLoader = null
                         if (isDisposed) return
+                        val shift = retryTick.coerceIn(0, 5)
                         val delayMs = minOf(
-                            RETRY_BASE_MS * (1L shl retryTick),
+                            RETRY_BASE_MS * (1L shl shift),
                             INLINE_RETRY_MAX_MS
                         )
                         Log.d(TAG, "FreshNative retry #${retryTick + 1} in ${delayMs / 1000}s")
@@ -909,7 +914,6 @@ object AdsController {
             if (!mobileAdsReady) {
                 MobileAds.initialize(appCtx) {
                     onMobileAdsReady(appCtx)
-                    initRewardedAds(appCtx)
                 }
             }
         } catch (e: Exception) {

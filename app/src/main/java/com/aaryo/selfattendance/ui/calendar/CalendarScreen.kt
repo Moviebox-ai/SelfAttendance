@@ -399,9 +399,9 @@ fun CalendarScreen(navController: NavController) {
                     activity     = activity,
                     onTodayMarked = {
                         prefs.lastMarkedDate = todayStr
-                        // Award random coins (1-50) for marking PRESENT on today, once per day
+                        // Award random coins (1-30) for marking PRESENT on today, once per day
                         if (status == "PRESENT" && prefs.lastAttendanceCoinDate != todayStr) {
-                            val coins = (1..50).random()
+                            val coins = (1..30).random()
                             prefs.lastAttendanceCoinDate = todayStr
                             prefs.coinBalance            = prefs.coinBalance + coins
                             prefs.totalCoinsEarned       = prefs.totalCoinsEarned + coins

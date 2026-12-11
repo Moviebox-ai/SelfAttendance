@@ -53,6 +53,9 @@ class AppOpenAdManager(private val application: Application) :
         private const val BG_MIN_PAUSE_MS = 30_000L                // 30 seconds
         /** Small settle delay before showing ad on cold start (UI renders first). */
         private const val COLD_START_SHOW_DELAY_MS = 300L
+        private const val RETRY_BASE_MS            = 3 * 60 * 1_000L  // 3 minutes
+        private const val RETRY_MAX_MS             = 30 * 60 * 1_000L // 30 minutes
+        private const val MAX_AUTO_RETRIES         = 4
     }
 
     private val adUnitId: String
@@ -65,6 +68,7 @@ class AppOpenAdManager(private val application: Application) :
     private var isLoadingAd  = false
     private var loadTime: Long = 0L
     private var isShowingAd  = false
+    private var retryCount   = 0
 
     /** Timestamp when app last went to background. */
     private var backgroundedAt: Long = 0L
@@ -81,12 +85,17 @@ class AppOpenAdManager(private val application: Application) :
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    // ── Proactive reload scheduler ─────────────────────────────────────────
+    // ── Proactive reload & retry scheduler ─────────────────────────────────
     private val reloadHandler = Handler(Looper.getMainLooper())
     private val reloadRunnable = Runnable {
         Log.d(TAG, "Proactive reload triggered (ad nearing expiry)")
         appOpenAd = null
         loadAd()
+    }
+    private val retryLoadRunnable = Runnable {
+        if (AdsController.isAdsEnabled && AdsController.mobileAdsReady && !isLoadingAd && !isAdAvailable()) {
+            loadAd()
+        }
     }
 
     private fun scheduleProactiveReload() {
@@ -97,6 +106,19 @@ class AppOpenAdManager(private val application: Application) :
 
     private fun cancelProactiveReload() {
         reloadHandler.removeCallbacks(reloadRunnable)
+    }
+
+    private fun scheduleRetryAfterFailure() {
+        reloadHandler.removeCallbacks(retryLoadRunnable)
+        if (retryCount >= MAX_AUTO_RETRIES) {
+            Log.d(TAG, "App Open Ad auto-retry limit reached ($MAX_AUTO_RETRIES); will reload on next app resume")
+            return
+        }
+        val shift = retryCount.coerceIn(0, 4)
+        val delayMs = minOf(RETRY_BASE_MS * (1L shl shift), RETRY_MAX_MS)
+        retryCount++
+        Log.d(TAG, "Scheduling App Open Ad retry #$retryCount in ${delayMs / 1000}s")
+        reloadHandler.postDelayed(retryLoadRunnable, delayMs)
     }
 
     // ── Registration ──────────────────────────────────────────────────────
@@ -190,6 +212,7 @@ class AppOpenAdManager(private val application: Application) :
         if (isAdAvailable()) return
 
         isLoadingAd = true
+        reloadHandler.removeCallbacks(retryLoadRunnable)
         Log.d(TAG, "Loading App Open Ad…")
 
         try {
@@ -202,6 +225,7 @@ class AppOpenAdManager(private val application: Application) :
                         appOpenAd   = ad
                         loadTime    = Date().time
                         isLoadingAd = false
+                        retryCount  = 0
                         Log.d(TAG, "App Open Ad loaded ✓")
                         scheduleProactiveReload()
 
@@ -218,18 +242,19 @@ class AppOpenAdManager(private val application: Application) :
                     }
 
                     override fun onAdFailedToLoad(error: LoadAdError) {
-                        isLoadingAd           = false
-                        showPendingOnLoad     = false   // fail pe flag clear karo
+                        isLoadingAd            = false
+                        showPendingOnLoad      = false   // fail pe flag clear karo
                         coldStartShowScheduled = false
-                        Log.e(TAG, "App Open Ad load failed: ${error.message}")
-                        reloadHandler.postDelayed({ loadAd() }, 5 * 60 * 1_000L)
+                        Log.w(TAG, "App Open Ad unavailable (code ${error.code}): ${error.message}")
+                        scheduleRetryAfterFailure()
                     }
                 }
             )
         } catch (e: Exception) {
-            isLoadingAd       = false
-            showPendingOnLoad = false
-            Log.e(TAG, "AppOpenAd.load() threw — MobileAds may not be initialized: ${e.message}")
+            isLoadingAd            = false
+            showPendingOnLoad      = false
+            coldStartShowScheduled = false
+            Log.w(TAG, "AppOpenAd.load() skipped — MobileAds may not be initialized: ${e.message}")
         }
     }
 
@@ -254,6 +279,7 @@ class AppOpenAdManager(private val application: Application) :
         }
         if (!isAdAvailable()) {
             Log.d(TAG, "Ad not ready — triggering load")
+            retryCount = 0
             loadAd()
             return
         }
@@ -273,6 +299,7 @@ class AppOpenAdManager(private val application: Application) :
                 isShowingAd       = false
                 appOpenAd         = null
                 showPendingOnLoad = false
+                retryCount        = 0
                 cancelProactiveReload()
                 loadAd()
                 Log.d(TAG, "App Open Ad dismissed — loading next")
@@ -282,8 +309,8 @@ class AppOpenAdManager(private val application: Application) :
                 appOpenAd         = null
                 showPendingOnLoad = false
                 cancelProactiveReload()
-                loadAd()
-                Log.e(TAG, "App Open Ad show failed: ${error.message}")
+                Log.w(TAG, "App Open Ad show failed (code ${error.code}): ${error.message}")
+                scheduleRetryAfterFailure()
             }
         }
 
