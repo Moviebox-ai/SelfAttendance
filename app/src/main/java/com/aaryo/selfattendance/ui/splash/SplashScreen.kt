@@ -359,6 +359,7 @@ private fun SplashContent(theme: AppTheme) {
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .padding(bottom = 56.dp)
                 .padding(horizontal = 52.dp)
         ) {
@@ -372,6 +373,7 @@ private fun SplashContent(theme: AppTheme) {
             color    = theme.splashVersion,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .padding(bottom = 28.dp)
                 .alpha(tagAlpha)
         )

@@ -141,6 +141,8 @@ fun ReferAndEarnScreen(navController: NavController) {
                 .fillMaxSize()
                 .background(NavyBg)
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally

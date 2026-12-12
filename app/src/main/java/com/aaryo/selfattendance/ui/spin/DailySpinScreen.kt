@@ -196,16 +196,21 @@ fun DailySpinDialog(onDismiss: () -> Unit) {
     // ── UI ───────────────────────────────────────────────────────────────────
     Dialog(
         onDismissRequest = onDismiss,
-        properties       = DialogProperties(usePlatformDefaultWidth = false)
+        properties       = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows  = false
+        )
     ) {
         Scaffold(
-            snackbarHost = { SnackbarHost(snack) },
-            containerColor = Color.Transparent
+            snackbarHost        = { SnackbarHost(snack) },
+            containerColor      = Color.Transparent,
+            contentWindowInsets = WindowInsets.safeDrawing
         ) { paddingValues ->
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.93f)
                     .padding(paddingValues)
+                    .consumeWindowInsets(paddingValues)
                     .background(Color(0xFF0D0D1A), RoundedCornerShape(28.dp))
                     .padding(24.dp),
                 contentAlignment = Alignment.Center

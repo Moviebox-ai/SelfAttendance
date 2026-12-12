@@ -102,12 +102,14 @@ fun BusinessFeaturesDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
             dismissOnBackPress = true,
             dismissOnClickOutside = true
         )
     ) {
         Card(
             modifier = Modifier
+                .safeDrawingPadding()
                 .fillMaxWidth(0.93f)
                 .fillMaxHeight(0.88f)
                 .padding(vertical = 12.dp),

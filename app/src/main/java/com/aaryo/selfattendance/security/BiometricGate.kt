@@ -82,6 +82,7 @@ fun BiometricGate(
     ) {
         Card(
             modifier = Modifier
+                .safeDrawingPadding()
                 .fillMaxWidth(0.9f)
                 .wrapContentHeight(),
             shape = RoundedCornerShape(28.dp),

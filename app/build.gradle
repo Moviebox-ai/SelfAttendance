@@ -207,7 +207,8 @@ dependencies {
     // See migration guide: https://developer.android.com/google/play/billing/migrate-to-latest
     implementation 'com.android.billingclient:billing-ktx:8.0.0'
 
-    // QR Code
-    implementation 'com.google.zxing:core:3.5.3'
-    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    // Unused QR Code dependencies commented out so legacy non-edge-to-edge
+    // CaptureActivity is not merged into the release manifest (Android 15 SDK 35+)
+    // implementation 'com.google.zxing:core:3.5.3'
+    // implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
 }

@@ -108,15 +108,16 @@ fun EditProfileScreen(navController: NavController) {
     }
 
     Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar    = { AdsController.BannerAdView() },
+        bottomBar    = { AdsController.BannerAdView(modifier = Modifier.navigationBarsPadding()) },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 20.dp)
         ) {

@@ -277,7 +277,7 @@ fun AuthScreen(
                     )
                 }
                 .padding(paddingValues)
-                .imePadding(),
+                .consumeWindowInsets(paddingValues),
             contentAlignment = Alignment.Center
         ) {
 

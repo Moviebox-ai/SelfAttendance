@@ -9,6 +9,7 @@ package com.aaryo.selfattendance
   import android.os.Build
   import android.os.Bundle
   import android.view.WindowManager
+  import androidx.activity.SystemBarStyle
   import androidx.activity.compose.setContent
   import androidx.activity.enableEdgeToEdge
   import androidx.activity.result.contract.ActivityResultContracts
@@ -86,7 +87,22 @@ import com.aaryo.selfattendance.security.BiometricGate
           installSplashScreen()
           super.onCreate(savedInstanceState)
 
-          enableEdgeToEdge()
+          val initialDarkMode = PreferencesManager(this).isDarkMode
+          val systemBarStyle = if (initialDarkMode) {
+              SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+          } else {
+              SystemBarStyle.light(
+                  android.graphics.Color.TRANSPARENT,
+                  android.graphics.Color.TRANSPARENT
+              )
+          }
+          enableEdgeToEdge(
+              statusBarStyle = systemBarStyle,
+              navigationBarStyle = systemBarStyle
+          )
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+              window.isNavigationBarContrastEnforced = false
+          }
 
           LocaleManager.syncSystemAppLocaleIfNeeded(this)
 

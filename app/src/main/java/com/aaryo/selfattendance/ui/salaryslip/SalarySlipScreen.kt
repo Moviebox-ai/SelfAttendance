@@ -122,7 +122,7 @@ fun SalarySlipScreen(navController: NavController) {
                 }
             )
         },
-        bottomBar = { AdsController.BannerAdView() },
+        bottomBar = { AdsController.BannerAdView(modifier = Modifier.navigationBarsPadding()) },
     ) { padding ->
 
         Column(
@@ -130,6 +130,8 @@ fun SalarySlipScreen(navController: NavController) {
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
