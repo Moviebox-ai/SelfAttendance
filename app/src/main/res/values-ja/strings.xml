@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Self Attendance Pro</string>
     <string name="nav_home">ホーム</string>
     <string name="nav_calendar">カレンダー</string>
     <string name="nav_settings">設定</string>
@@ -28,7 +27,7 @@
     <string name="calendar_overtime_hours">残業時間（任意）</string>
     <string name="calendar_overtime_placeholder">例：2.5 → 自動的に出勤を選択</string>
     <string name="calendar_overtime_autoselect">✅ 出勤が自動選択されました — 上で変更できます</string>
-    <string name="calendar_save_present_ot">保存 — 出勤 + %1$sh残業</string>
+    <string name="calendar_save_present_ot">保存 — 出勤 + %1$s h残業</string>
     <string name="calendar_save_half_ot">保存 — 半日（残業なし）</string>
     <string name="calendar_save_absent_ot">保存 — 欠勤（残業なし）</string>
     <string name="calendar_select_status_first">上でステータスを選択してください ↑</string>
@@ -36,7 +35,7 @@
     <string name="calendar_cancel">キャンセル</string>
     <string name="calendar_delete_title">出勤を削除</string>
     <string name="calendar_delete_confirm">削除</string>
-    <string name="calendar_delete_body">%1$sの出勤記録を削除しますか？</string>
+    <string name="calendar_delete_body">%1$s の出勤記録を削除しますか？</string>
     <string name="calendar_monthly_summary">月間サマリー</string>
     <string name="settings_title">設定</string>
     <string name="settings_appearance">外観</string>
@@ -138,7 +137,7 @@
     <string name="rewarded_watch_btn">今すぐ見る</string>
     <string name="rewarded_ad_not_ready">広告がまだ準備できていません。しばらくしてから再試行してください</string>
     <string name="rewarded_ad_free_active_title">✅ 広告なしモードが有効！</string>
-    <string name="rewarded_ad_free_active_subtitle">%1$s後に広告が再開されます</string>
+    <string name="rewarded_ad_free_active_subtitle">%1$s 後に広告が再開されます</string>
     <string name="settings_currency">アプリの通貨</string>
     <string name="profile_updated_success">Profile updated successfully</string>
     <!-- Localized hardcoded UI strings -->
@@ -173,8 +172,7 @@
     <string name="salary_calc_half_day_formula">Half Day (Per Day ÷ 2)</string>
     <string name="salary_calc_overtime_formula">Overtime/hr (= Per Hour rate)</string>
     <string name="splash_service_unavailable">Service Unavailable</string>
-    <string name="splash_service_unavailable_body">The app is temporarily unavailable.
-Please try again later.</string>
+    <string name="splash_service_unavailable_body">The app is temporarily unavailable.\nPlease try again later.</string>
     <string name="salary_calc_formula_title">Salary Formula</string>
     <string name="salary_calc_formula_per_day_label">Per Day</string>
     <string name="salary_calc_formula_per_day">= Monthly Salary ÷ 30</string>

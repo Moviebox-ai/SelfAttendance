@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Self Attendance Pro</string>
     <string name="nav_home">Accueil</string>
     <string name="nav_calendar">Calendrier</string>
     <string name="nav_settings">Paramètres</string>
@@ -28,7 +27,7 @@
     <string name="calendar_overtime_hours">Heures supplémentaires (facultatif)</string>
     <string name="calendar_overtime_placeholder">ex. 2,5 → sélectionne Présent automatiquement</string>
     <string name="calendar_overtime_autoselect">✅ Présent sélectionné automatiquement — vous pouvez le modifier ci-dessus</string>
-    <string name="calendar_save_present_ot">Enregistrer — Présent + %1$sh HS</string>
+    <string name="calendar_save_present_ot">Enregistrer — Présent + %1$s h HS</string>
     <string name="calendar_save_half_ot">Enregistrer — Demi-journée (HS non appliquées)</string>
     <string name="calendar_save_absent_ot">Enregistrer — Absent (HS non appliquées)</string>
     <string name="calendar_select_status_first">Sélectionnez le statut ci-dessus ↑</string>
@@ -173,8 +172,7 @@
     <string name="salary_calc_half_day_formula">Half Day (Per Day ÷ 2)</string>
     <string name="salary_calc_overtime_formula">Overtime/hr (= Per Hour rate)</string>
     <string name="splash_service_unavailable">Service Unavailable</string>
-    <string name="splash_service_unavailable_body">The app is temporarily unavailable.
-Please try again later.</string>
+    <string name="splash_service_unavailable_body">The app is temporarily unavailable.\nPlease try again later.</string>
     <string name="salary_calc_formula_title">Salary Formula</string>
     <string name="salary_calc_formula_per_day_label">Per Day</string>
     <string name="salary_calc_formula_per_day">= Monthly Salary ÷ 30</string>

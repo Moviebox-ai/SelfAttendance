@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Self Attendance Pro</string>
     <string name="nav_home">首页</string>
     <string name="nav_calendar">日历</string>
     <string name="nav_settings">设置</string>
@@ -28,7 +27,7 @@
     <string name="calendar_overtime_hours">加班时间（可选）</string>
     <string name="calendar_overtime_placeholder">例：2.5 → 自动选择出勤</string>
     <string name="calendar_overtime_autoselect">✅ 已自动选择出勤 — 可在上方修改</string>
-    <string name="calendar_save_present_ot">保存 — 出勤 + %1$sh加班</string>
+    <string name="calendar_save_present_ot">保存 — 出勤 + %1$s h加班</string>
     <string name="calendar_save_half_ot">保存 — 半天（不含加班）</string>
     <string name="calendar_save_absent_ot">保存 — 缺勤（不含加班）</string>
     <string name="calendar_select_status_first">请在上方选择状态 ↑</string>
@@ -173,8 +172,7 @@
     <string name="salary_calc_half_day_formula">Half Day (Per Day ÷ 2)</string>
     <string name="salary_calc_overtime_formula">Overtime/hr (= Per Hour rate)</string>
     <string name="splash_service_unavailable">Service Unavailable</string>
-    <string name="splash_service_unavailable_body">The app is temporarily unavailable.
-Please try again later.</string>
+    <string name="splash_service_unavailable_body">The app is temporarily unavailable.\nPlease try again later.</string>
     <string name="salary_calc_formula_title">Salary Formula</string>
     <string name="salary_calc_formula_per_day_label">Per Day</string>
     <string name="salary_calc_formula_per_day">= Monthly Salary ÷ 30</string>

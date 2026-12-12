@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Self Attendance Pro</string>
     <string name="nav_home">الرئيسية</string>
     <string name="nav_calendar">التقويم</string>
     <string name="nav_settings">الإعدادات</string>
@@ -36,7 +35,7 @@
     <string name="calendar_cancel">إلغاء</string>
     <string name="calendar_delete_title">حذف الحضور</string>
     <string name="calendar_delete_confirm">حذف</string>
-    <string name="calendar_delete_body">هل تريد حذف سجل الحضور ليوم %1$s؟</string>
+    <string name="calendar_delete_body">هل تريد حذف سجل الحضور ليوم %1$s ؟</string>
     <string name="calendar_monthly_summary">ملخص شهري</string>
     <string name="settings_title">الإعدادات</string>
     <string name="settings_appearance">المظهر</string>
@@ -173,8 +172,7 @@
     <string name="salary_calc_half_day_formula">Half Day (Per Day ÷ 2)</string>
     <string name="salary_calc_overtime_formula">Overtime/hr (= Per Hour rate)</string>
     <string name="splash_service_unavailable">Service Unavailable</string>
-    <string name="splash_service_unavailable_body">The app is temporarily unavailable.
-Please try again later.</string>
+    <string name="splash_service_unavailable_body">The app is temporarily unavailable.\nPlease try again later.</string>
     <string name="salary_calc_formula_title">Salary Formula</string>
     <string name="salary_calc_formula_per_day_label">Per Day</string>
     <string name="salary_calc_formula_per_day">= Monthly Salary ÷ 30</string>

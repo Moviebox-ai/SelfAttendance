@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Self Attendance Pro</string>
     <string name="nav_home">홈</string>
     <string name="nav_calendar">캘린더</string>
     <string name="nav_settings">설정</string>
@@ -28,7 +27,7 @@
     <string name="calendar_overtime_hours">초과 근무 시간 (선택)</string>
     <string name="calendar_overtime_placeholder">예: 2.5 → 출석 자동 선택</string>
     <string name="calendar_overtime_autoselect">✅ 출석이 자동 선택됨 — 위에서 변경 가능</string>
-    <string name="calendar_save_present_ot">저장 — 출석 + %1$s시간 초과근무</string>
+    <string name="calendar_save_present_ot">저장 — 출석 + %1$s 시간 초과근무</string>
     <string name="calendar_save_half_ot">저장 — 반차 (초과근무 미적용)</string>
     <string name="calendar_save_absent_ot">저장 — 결석 (초과근무 미적용)</string>
     <string name="calendar_select_status_first">위에서 상태를 선택하세요 ↑</string>
@@ -36,7 +35,7 @@
     <string name="calendar_cancel">취소</string>
     <string name="calendar_delete_title">출석 삭제</string>
     <string name="calendar_delete_confirm">삭제</string>
-    <string name="calendar_delete_body">%1$s의 출석 기록을 삭제하시겠습니까?</string>
+    <string name="calendar_delete_body">%1$s 의 출석 기록을 삭제하시겠습니까?</string>
     <string name="calendar_monthly_summary">월간 요약</string>
     <string name="settings_title">설정</string>
     <string name="settings_appearance">화면 설정</string>
@@ -173,8 +172,7 @@
     <string name="salary_calc_half_day_formula">Half Day (Per Day ÷ 2)</string>
     <string name="salary_calc_overtime_formula">Overtime/hr (= Per Hour rate)</string>
     <string name="splash_service_unavailable">Service Unavailable</string>
-    <string name="splash_service_unavailable_body">The app is temporarily unavailable.
-Please try again later.</string>
+    <string name="splash_service_unavailable_body">The app is temporarily unavailable.\nPlease try again later.</string>
     <string name="salary_calc_formula_title">Salary Formula</string>
     <string name="salary_calc_formula_per_day_label">Per Day</string>
     <string name="salary_calc_formula_per_day">= Monthly Salary ÷ 30</string>

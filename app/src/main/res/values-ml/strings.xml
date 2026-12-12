@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Self Attendance Pro</string>
     <string name="nav_home">ഹോം</string>
     <string name="nav_calendar">കലണ്ടർ</string>
     <string name="nav_settings">ക്രമീകരണം</string>
@@ -75,12 +74,6 @@
     <string name="common_delete">Delete</string>
 
     <!-- Missing strings added -->
-    <string name="app_open_ad_unit_id" translatable="false">ca-app-pub-5703232582358249/9541869822</string>
-    <string name="default_web_client_id" translatable="false">611062377939-aqsl27q6mgq5v44q7i2jmcfl0q9f0jhl.apps.googleusercontent.com</string>
-    <string name="interstitial_ad_unit_id" translatable="false">ca-app-pub-5703232582358249/4828770637</string>
-    <string name="native_ad_unit_id" translatable="false">ca-app-pub-5703232582358249/1044432701</string>
-    <string name="privacy_policy_url" translatable="false">https://sites.google.com/view/self-attendance-privacy-policy/home</string>
-    <string name="terms_of_service_url" translatable="false">https://sites.google.com/view/self-terms-and-conditions/home</string>
     <string name="settings_refer_text" translatable="false">Check out Self Attendance Pro — track your work attendance and salary easily! https://play.google.com/store/apps/details?id=com.aaryo.selfattendance</string>
     <string name="about_data_collected_title">ഞങ്ങൾ ശേഖരിക്കുന്ന ഡേറ്റ</string>
     <string name="about_data_collected_msg">ഇമെയിൽ വിലാസം (ലോഗിൻ), ഹാജർ രേഖകൾ (ലോക്കൽ, ബാക്കപ്പ്), ഡിവൈസ് വിവരം (പരസ്യങ്ങൾ, Analytics), ആപ്പ് ഉപഭോഗ ഡേറ്റ (Firebase Analytics)</string>
@@ -141,7 +134,7 @@
     <string name="calendar_absent_selected">✓ Absent selected</string>
     <string name="calendar_overtime_placeholder">e.g. 2.5</string>
     <string name="calendar_overtime_autoselect">✅ Present auto-selected</string>
-    <string name="calendar_save_present_ot">Save — Present + %1$sh OT</string>
+    <string name="calendar_save_present_ot">Save — Present + %1$s h OT</string>
     <string name="calendar_save_half_ot">Save — Half Day</string>
     <string name="calendar_save_absent_ot">Save — Absent</string>
     <string name="calendar_select_status_first">Select status ↑</string>
@@ -149,7 +142,7 @@
     <string name="profile_updated_success">Profile updated successfully</string>
 
     <string name="dashboard_this_month">ഈ മാസം</string>
-    <string name="calendar_delete_body">%1$s-ന്റെ ഹാജർ ഇല്ലാതാക്കണോ?</string>
+    <string name="calendar_delete_body">%1$s -ന്റെ ഹാജർ ഇല്ലാതാക്കണോ?</string>
     <string name="settings_logout_subtitle">നിങ്ങളുടെ അക്കൗണ്ടിൽ നിന്ന് സൈൻ ഔട്ട് ചെയ്യുക</string>
     <string name="notification_reminder_streak_cta">നിങ്ങളുടെ ഹാജർ രേഖപ്പെടുത്തി സ്ട്രീക്ക് നിലനിർത്താൻ ടാപ്പുചെയ്യുക 🔥</string>
     <string name="salary_slip_title">ശമ്പള സ്ലിപ്പ്</string>
@@ -188,8 +181,7 @@
     <string name="salary_calc_half_day_formula">Half Day (Per Day ÷ 2)</string>
     <string name="salary_calc_overtime_formula">Overtime/hr (= Per Hour rate)</string>
     <string name="splash_service_unavailable">Service Unavailable</string>
-    <string name="splash_service_unavailable_body">The app is temporarily unavailable.
-Please try again later.</string>
+    <string name="splash_service_unavailable_body">The app is temporarily unavailable.\nPlease try again later.</string>
     <string name="salary_calc_formula_title">Salary Formula</string>
     <string name="salary_calc_formula_per_day_label">Per Day</string>
     <string name="salary_calc_formula_per_day">= Monthly Salary ÷ 30</string>

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Self Attendance Pro</string>
     <string name="nav_home">Ana Sayfa</string>
     <string name="nav_calendar">Takvim</string>
     <string name="nav_settings">Ayarlar</string>
@@ -28,7 +27,7 @@
     <string name="calendar_overtime_hours">Fazla Mesai Saatleri (isteğe bağlı)</string>
     <string name="calendar_overtime_placeholder">örn. 2.5 → otomatik olarak Mevcut seçilir</string>
     <string name="calendar_overtime_autoselect">✅ Mevcut otomatik seçildi — yukarıdan değiştirebilirsiniz</string>
-    <string name="calendar_save_present_ot">Kaydet — Mevcut + %1$ss FM</string>
+    <string name="calendar_save_present_ot">Kaydet — Mevcut + %1$s s FM</string>
     <string name="calendar_save_half_ot">Kaydet — Yarım Gün (FM uygulanmaz)</string>
     <string name="calendar_save_absent_ot">Kaydet — Gıyabi (FM uygulanmaz)</string>
     <string name="calendar_select_status_first">Yukarıdan durum seçin ↑</string>
@@ -173,8 +172,7 @@
     <string name="salary_calc_half_day_formula">Half Day (Per Day ÷ 2)</string>
     <string name="salary_calc_overtime_formula">Overtime/hr (= Per Hour rate)</string>
     <string name="splash_service_unavailable">Service Unavailable</string>
-    <string name="splash_service_unavailable_body">The app is temporarily unavailable.
-Please try again later.</string>
+    <string name="splash_service_unavailable_body">The app is temporarily unavailable.\nPlease try again later.</string>
     <string name="salary_calc_formula_title">Salary Formula</string>
     <string name="salary_calc_formula_per_day_label">Per Day</string>
     <string name="salary_calc_formula_per_day">= Monthly Salary ÷ 30</string>
