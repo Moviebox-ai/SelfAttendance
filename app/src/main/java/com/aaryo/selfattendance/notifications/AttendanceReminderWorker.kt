@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.aaryo.selfattendance.data.local.PreferencesManager
-import java.text.SimpleDateFormat
-import java.util.*
+import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * AttendanceReminderWorker — fires daily attendance reminder notifications
@@ -29,14 +29,13 @@ class AttendanceReminderWorker(
             // Respect user settings
             if (!prefs.isReminderEnabled) return Result.success()
 
-            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val today = LocalDate.now().toString()
             val attendanceMarked = prefs.lastMarkedDate == today
 
             // If attendance is already marked today, skip notification
             if (attendanceMarked) return Result.success()
 
-            val calendar = Calendar.getInstance()
-            val currentHour = calendar.get(Calendar.HOUR_OF_DAY)
+            val currentHour = LocalTime.now().hour
 
             val (title, body) = when {
                 currentHour in 6..11 -> {

@@ -20,8 +20,8 @@ import com.aaryo.selfattendance.data.model.StaffSalaryPayout
         StaffAdvance::class,
         StaffSalaryPayout::class
     ],
-    version = 3,
-    exportSchema = false
+    version = 4,
+    exportSchema = true
 )
 abstract class AttendanceDatabase : RoomDatabase() {
 
@@ -156,6 +156,23 @@ abstract class AttendanceDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Safe non-destructive migration from version 3 to version 4:
+         * - employees.weeklyOffDay (default 'SUNDAY') for weekly off tracking
+         * - staff_salary_payouts.totalWeeklyOffDays (default 0.0)
+         * - staff_salary_payouts override flags so un-overridden allowances/PF/ESI
+         *   dynamically follow Employee profile updates.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `employees` ADD COLUMN `weeklyOffDay` TEXT NOT NULL DEFAULT 'SUNDAY'")
+                db.execSQL("ALTER TABLE `staff_salary_payouts` ADD COLUMN `totalWeeklyOffDays` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `staff_salary_payouts` ADD COLUMN `isAllowanceOverridden` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `staff_salary_payouts` ADD COLUMN `isBonusOverridden` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `staff_salary_payouts` ADD COLUMN `isOtherDeductionsOverridden` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getDatabase(context: Context): AttendanceDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -163,8 +180,7 @@ abstract class AttendanceDatabase : RoomDatabase() {
                     AttendanceDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .fallbackToDestructiveMigrationOnDowngrade(true)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
 
                 INSTANCE = instance

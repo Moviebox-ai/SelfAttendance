@@ -50,6 +50,9 @@ fun StaffAttendanceScreen(
     val allEmployees by viewModel.allEmployees.collectAsState()
     val attendanceList by viewModel.dateAttendance.collectAsState()
     val businessName by viewModel.businessName.collectAsState()
+    val isBusinessPro by viewModel.isBusinessPro.collectAsState()
+    val isWriteAllowed = remember(isBusinessPro) { viewModel.isWriteAllowed() }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val attendanceMap = remember(attendanceList) {
         attendanceList.associateBy { it.employeeId }
@@ -66,8 +69,27 @@ fun StaffAttendanceScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showOtDialogForEmp by remember { mutableStateOf<Employee?>(null) }
     var showMonthlyPdfDialog by remember { mutableStateOf(false) }
+    var showWeeklyOffConfirm by remember { mutableStateOf(false) }
+    var showBusinessPlansSheet by remember { mutableStateOf(false) }
+
+    if (showBusinessPlansSheet) {
+        BusinessPlansBottomSheet(onDismiss = { showBusinessPlansSheet = false })
+    }
+
+    LaunchedEffect(viewModel.snackBarMessage) {
+        viewModel.snackBarMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(viewModel.showUpgradeSheet) {
+        viewModel.showUpgradeSheet.collect {
+            showBusinessPlansSheet = true
+        }
+    }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Staff Attendance", fontWeight = FontWeight.Bold) },
@@ -103,6 +125,13 @@ fun StaffAttendanceScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
+            if (!isWriteAllowed) {
+                TrialExpiredReadOnlyBanner(
+                    onUpgradeClick = { showBusinessPlansSheet = true },
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
+
             // Date Navigation Row
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -161,7 +190,27 @@ fun StaffAttendanceScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            if (isWriteAllowed) showWeeklyOffConfirm = true
+                            else showBusinessPlansSheet = true
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("staff_attendance_mark_weekly_offs_button")
+                    ) {
+                        Icon(
+                            Icons.Default.EventBusy,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Weekly Offs", fontSize = 12.sp)
+                    }
                     OutlinedButton(
                         onClick = { showMonthlyPdfDialog = true },
                         shape = RoundedCornerShape(8.dp),
@@ -210,7 +259,12 @@ fun StaffAttendanceScreen(
                             onMarkPresent = { viewModel.markAttendance(emp.id, StaffAttendance.STATUS_PRESENT) },
                             onMarkHalfDay = { viewModel.markAttendance(emp.id, StaffAttendance.STATUS_HALF_DAY) },
                             onMarkAbsent = { viewModel.markAttendance(emp.id, StaffAttendance.STATUS_ABSENT) },
-                            onOvertimeClick = { showOtDialogForEmp = emp },
+                            onMarkWeeklyOff = { viewModel.markAttendance(emp.id, StaffAttendance.STATUS_WEEKLY_OFF) },
+                            onMarkHoliday = { viewModel.markAttendance(emp.id, StaffAttendance.STATUS_HOLIDAY) },
+                            onOvertimeClick = {
+                                if (isWriteAllowed) showOtDialogForEmp = emp
+                                else showBusinessPlansSheet = true
+                            },
                             onAdvanceClick = { navController.navigate("staff_detail/${emp.id}") },
                             onCardClick = { navController.navigate("staff_detail/${emp.id}") }
                         )
@@ -318,6 +372,35 @@ fun StaffAttendanceScreen(
                             action = exportAction
                         )
                     }
+                }
+            }
+        )
+    }
+
+    if (showWeeklyOffConfirm) {
+        val currentMonth = YearMonth.from(parsedDate)
+        val monthStr = currentMonth.format(DateTimeFormatter.ofPattern("yyyy-MM"))
+        val monthTitle = "${currentMonth.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${currentMonth.year}"
+        AlertDialog(
+            onDismissRequest = { showWeeklyOffConfirm = false },
+            icon = { Icon(Icons.Default.EventBusy, contentDescription = null, tint = Color(0xFF0D9488)) },
+            title = { Text("Mark Monthly Weekly Offs", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "$monthTitle ke saare active staff ke configured weekly off din (default Sunday) automatically 'Weekly Off' mark ho jayenge. Pehle se marked attendance change nahi hogi."
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showWeeklyOffConfirm = false
+                    viewModel.markWeeklyOffForMonth(monthStr, overwriteExisting = false)
+                }) {
+                    Text("Mark Weekly Offs")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWeeklyOffConfirm = false }) {
+                    Text("Cancel")
                 }
             }
         )

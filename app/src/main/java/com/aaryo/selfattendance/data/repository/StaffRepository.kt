@@ -1,23 +1,40 @@
 package com.aaryo.selfattendance.data.repository
 
 import android.content.Context
+import com.aaryo.selfattendance.billing.BillingManager
+import com.aaryo.selfattendance.billing.BusinessAccess
+import com.aaryo.selfattendance.billing.BusinessAccessExpiredException
+import com.aaryo.selfattendance.billing.BusinessTrialManager
 import com.aaryo.selfattendance.data.local.AttendanceDatabase
 import com.aaryo.selfattendance.data.local.StaffDao
 import com.aaryo.selfattendance.data.model.Employee
 import com.aaryo.selfattendance.data.model.StaffAdvance
 import com.aaryo.selfattendance.data.model.StaffAttendance
 import com.aaryo.selfattendance.data.model.StaffSalaryPayout
+import com.aaryo.selfattendance.domain.StaffPayrollCalculator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
-import java.time.LocalDate
+import java.time.DayOfWeek
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
 
 class StaffRepository(context: Context) {
 
-    private val staffDao: StaffDao = AttendanceDatabase.getDatabase(context).staffDao()
+    private val appContext = context.applicationContext
+    private val staffDao: StaffDao = AttendanceDatabase.getDatabase(appContext).staffDao()
+    private val trialManager: BusinessTrialManager = BusinessTrialManager(appContext)
+    private val billingManager: BillingManager = BillingManager.getInstance(appContext)
+
+    /**
+     * Repository-level write guard (FIX 1): prevents bypassing UI gating after Business trial expiry.
+     * Read queries and cloud backup/restore remain accessible so user data is never locked away.
+     */
+    private fun requireWriteAccess() {
+        if (!BusinessAccess.isAllowed(trialManager, billingManager)) {
+            throw BusinessAccessExpiredException()
+        }
+    }
 
     // ───────────────── Staff Management ─────────────────
 
@@ -36,6 +53,7 @@ class StaffRepository(context: Context) {
     }
 
     suspend fun saveEmployee(employee: Employee): Long = withContext(Dispatchers.IO) {
+        requireWriteAccess()
         val savedId = if (employee.id == 0L) {
             staffDao.insertEmployee(employee)
         } else {
@@ -47,6 +65,7 @@ class StaffRepository(context: Context) {
     }
 
     suspend fun deleteEmployee(id: Long) = withContext(Dispatchers.IO) {
+        requireWriteAccess()
         // Local FK cascade se pehle child keys collect karo taaki cloud se bhi delete ho sakein
         val attendanceDates = staffDao.getAttendanceForEmployeeOnce(id).map { it.date }
         val advanceIds = staffDao.getAdvancesForEmployeeOnce(id).map { it.id }
@@ -83,6 +102,7 @@ class StaffRepository(context: Context) {
         overtimeHours: Double = 0.0,
         notes: String = ""
     ): Long = withContext(Dispatchers.IO) {
+        requireWriteAccess()
         val record = StaffAttendance(
             employeeId = employeeId,
             date = date,
@@ -104,6 +124,7 @@ class StaffRepository(context: Context) {
         date: String,
         status: String
     ) = withContext(Dispatchers.IO) {
+        requireWriteAccess()
         val employees = staffDao.getAllEmployeesOnce()
         val empMap = employees.associateBy { it.id }
 
@@ -123,7 +144,68 @@ class StaffRepository(context: Context) {
         StaffCloudSync.syncAttendanceBatch(records)
     }
 
+    /**
+     * Bulk marks each active employee's configured weekly off day (default SUNDAY)
+     * across [monthYear] ("YYYY-MM"). By default skips dates that already have a
+     * marked attendance entry so worked days are never overwritten.
+     *
+     * @return Number of WEEKLY_OFF records written.
+     */
+    suspend fun markWeeklyOffForMonth(
+        monthYear: String,
+        overwriteExisting: Boolean = false
+    ): Int = withContext(Dispatchers.IO) {
+        requireWriteAccess()
+        val ym = runCatching { YearMonth.parse(monthYear) }.getOrDefault(YearMonth.now())
+        val activeEmployees = staffDao.getAllEmployeesOnce().filter { it.isActive }
+        if (activeEmployees.isEmpty()) return@withContext 0
+
+        val existingKeys = if (overwriteExisting) {
+            emptySet()
+        } else {
+            staffDao.getAllAttendanceForMonthOnce(monthYear)
+                .map { "${it.employeeId}_${it.date}" }
+                .toHashSet()
+        }
+
+        val now = System.currentTimeMillis()
+        val newRecords = mutableListOf<StaffAttendance>()
+
+        for (emp in activeEmployees) {
+            val targetDow = parseDayOfWeekOrNull(emp.weeklyOffDay) ?: continue
+            for (day in 1..ym.lengthOfMonth()) {
+                val localDate = ym.atDay(day)
+                if (localDate.dayOfWeek == targetDow) {
+                    val dateStr = localDate.toString()
+                    val key = "${emp.id}_$dateStr"
+                    if (!overwriteExisting && key in existingKeys) continue
+                    newRecords += StaffAttendance(
+                        employeeId = emp.id,
+                        date = dateStr,
+                        status = StaffAttendance.STATUS_WEEKLY_OFF,
+                        shiftName = emp.shiftName,
+                        notes = "Weekly Off",
+                        updatedAt = now
+                    )
+                }
+            }
+        }
+
+        if (newRecords.isNotEmpty()) {
+            staffDao.insertOrUpdateAttendanceList(newRecords)
+            StaffCloudSync.syncAttendanceBatch(newRecords)
+        }
+        newRecords.size
+    }
+
+    private fun parseDayOfWeekOrNull(dayName: String): DayOfWeek? {
+        val cleaned = dayName.trim().uppercase()
+        if (cleaned.isBlank() || cleaned == Employee.WEEKLY_OFF_NONE) return null
+        return runCatching { DayOfWeek.valueOf(cleaned) }.getOrDefault(DayOfWeek.SUNDAY)
+    }
+
     suspend fun deleteAttendance(employeeId: Long, date: String) = withContext(Dispatchers.IO) {
+        requireWriteAccess()
         staffDao.deleteAttendanceRecord(employeeId, date)
         StaffCloudSync.deleteAttendance(employeeId, date)
     }
@@ -143,6 +225,7 @@ class StaffRepository(context: Context) {
         date: String,
         reason: String
     ): Long = withContext(Dispatchers.IO) {
+        requireWriteAccess()
         val advance = StaffAdvance(
             employeeId = employeeId,
             amount = amount,
@@ -158,6 +241,7 @@ class StaffRepository(context: Context) {
 
     suspend fun toggleAdvanceDeduction(advanceId: Long, isDeducted: Boolean, monthYear: String?) =
         withContext(Dispatchers.IO) {
+            requireWriteAccess()
             staffDao.updateAdvanceDeductionStatus(advanceId, isDeducted, monthYear)
             staffDao.getAdvanceById(advanceId)?.let { updated ->
                 StaffCloudSync.syncAdvance(updated)
@@ -165,6 +249,7 @@ class StaffRepository(context: Context) {
         }
 
     suspend fun deleteAdvance(advance: StaffAdvance) = withContext(Dispatchers.IO) {
+        requireWriteAccess()
         staffDao.deleteAdvance(advance)
         StaffCloudSync.deleteAdvance(advance.id)
     }
@@ -178,11 +263,8 @@ class StaffRepository(context: Context) {
         staffDao.observePayoutForEmployeeMonth(employeeId, monthYear)
 
     /**
-     * Calculates payroll breakdown for a given employee and month.
-     * Takes into account:
-     * - Salary type: Monthly / Daily / Hourly
-     * - Standard shift hours, present days, half days (0.5), overtime hours & OT rate
-     * - Fixed & one-off allowances (food/travel), bonuses, statutory deductions (PF/ESI), outstanding advances
+     * Calculates payroll breakdown for a given employee and month via [StaffPayrollCalculator].
+     * Read-only calculation — intentionally NOT write-gated so expired trials can view payroll.
      */
     suspend fun calculateEmployeeMonthlySalary(
         employeeId: Long,
@@ -192,123 +274,28 @@ class StaffRepository(context: Context) {
             ?: throw IllegalArgumentException("Employee not found")
 
         val attendanceList = staffDao.getAttendanceForEmployeeMonth(employeeId, monthYear).firstOrNull() ?: emptyList()
-        val advances = staffDao.getPendingAdvancesForEmployee(employeeId)
-
-        var presentDays = 0.0
-        var halfDays = 0.0
-        var absentDays = 0.0
-        var paidLeaveDays = 0.0
-        var totalOvertimeHours = 0.0
-
-        attendanceList.forEach { record ->
-            when (record.status) {
-                StaffAttendance.STATUS_PRESENT -> presentDays += 1.0
-                StaffAttendance.STATUS_HALF_DAY -> halfDays += 1.0
-                StaffAttendance.STATUS_ABSENT -> absentDays += 1.0
-                StaffAttendance.STATUS_PAID_LEAVE -> paidLeaveDays += 1.0
-                StaffAttendance.STATUS_OVERTIME -> {
-                    presentDays += 1.0
-                    totalOvertimeHours += record.overtimeHours
-                }
-            }
-            if (record.overtimeHours > 0 && record.status != StaffAttendance.STATUS_OVERTIME) {
-                totalOvertimeHours += record.overtimeHours
-            }
-        }
-
-        val ym = runCatching { YearMonth.parse(monthYear) }.getOrDefault(YearMonth.now())
-        val daysInMonth = ym.lengthOfMonth().toDouble().coerceAtLeast(1.0)
-        val shiftHours = if (employee.standardShiftHours > 0) employee.standardShiftHours else 8.0
-
-        // Base earnings
-        val baseEarned: Double = when (employee.salaryType) {
-            Employee.SALARY_TYPE_MONTHLY -> {
-                val dailyRate = employee.baseSalary / daysInMonth
-                val workedDaysEquivalent = presentDays + (halfDays * 0.5) + paidLeaveDays
-                workedDaysEquivalent * dailyRate
-            }
-            Employee.SALARY_TYPE_DAILY -> {
-                val workedDaysEquivalent = presentDays + (halfDays * 0.5) + paidLeaveDays
-                workedDaysEquivalent * employee.baseSalary
-            }
-            Employee.SALARY_TYPE_HOURLY -> {
-                val regularEarned = (presentDays * shiftHours + halfDays * (shiftHours / 2.0)) * employee.hourlyRate
-                regularEarned
-            }
-            else -> employee.baseSalary
-        }
-
-        // Overtime Calculation
-        val effectiveOtRate = when {
-            employee.overtimeRatePerHour > 0 -> employee.overtimeRatePerHour
-            employee.salaryType == Employee.SALARY_TYPE_HOURLY && employee.hourlyRate > 0 -> employee.hourlyRate * 1.5
-            employee.salaryType == Employee.SALARY_TYPE_DAILY && employee.baseSalary > 0 -> (employee.baseSalary / shiftHours) * 1.25
-            employee.salaryType == Employee.SALARY_TYPE_MONTHLY && employee.baseSalary > 0 -> (employee.baseSalary / (daysInMonth * shiftHours)) * 1.25
-            else -> 0.0
-        }
-        val totalOvertimePay = totalOvertimeHours * effectiveOtRate
-
+        val monthEnd = StaffPayrollCalculator.monthEndDate(monthYear)
+        val advances = staffDao.getPendingAdvancesForEmployeeUpTo(employeeId, monthEnd)
         val existingPayout = staffDao.getPayoutForEmployeeMonth(employeeId, monthYear)
 
-        // Allowances: default to fixed allowance on employee profile, unless customized in payout
-        val allowance = existingPayout?.allowance ?: employee.fixedAllowance
-
-        // Gross salary = Base Earned + OT Pay + Allowances
-        val grossSalary = baseEarned + totalOvertimePay + allowance
-
-        // Bonuses
-        val bonus = existingPayout?.bonus ?: 0.0
-
-        // Deductions: advances + PF/ESI default + other deductions
-        val totalAdvances = if (existingPayout?.paymentStatus == StaffSalaryPayout.STATUS_PAID) {
-            existingPayout.totalAdvancesDeducted
-        } else {
-            advances.sumOf { it.amount }
-        }
-        val defaultStatutoryDeductions = employee.pfDeduction + employee.esiDeduction
-        val otherDeductions = existingPayout?.otherDeductions ?: defaultStatutoryDeductions
-
-        val paidAmount = existingPayout?.paidAmount ?: 0.0
-        val netPayable = (grossSalary + bonus - totalAdvances - otherDeductions).coerceAtLeast(0.0)
-
-        val paymentStatus = when {
-            paidAmount >= netPayable && netPayable > 0 -> StaffSalaryPayout.STATUS_PAID
-            paidAmount > 0 -> StaffSalaryPayout.STATUS_PARTIAL
-            else -> StaffSalaryPayout.STATUS_PENDING
-        }
-
-        StaffSalaryPayout(
-            id = existingPayout?.id ?: 0L,
-            employeeId = employeeId,
+        StaffPayrollCalculator.calculateMonthlySalary(
+            employee = employee,
             monthYear = monthYear,
-            totalPresentDays = presentDays,
-            totalHalfDays = halfDays,
-            totalAbsentDays = absentDays,
-            totalPaidLeaveDays = paidLeaveDays,
-            totalOvertimeHours = totalOvertimeHours,
-            totalOvertimePay = Math.round(totalOvertimePay * 100.0) / 100.0,
-            allowance = Math.round(allowance * 100.0) / 100.0,
-            grossSalary = Math.round(grossSalary * 100.0) / 100.0,
-            totalAdvancesDeducted = totalAdvances,
-            bonus = Math.round(bonus * 100.0) / 100.0,
-            otherDeductions = Math.round(otherDeductions * 100.0) / 100.0,
-            netPayable = Math.round(netPayable * 100.0) / 100.0,
-            paidAmount = paidAmount,
-            paymentStatus = paymentStatus,
-            paymentDate = existingPayout?.paymentDate,
-            paymentMode = existingPayout?.paymentMode ?: "CASH",
-            notes = existingPayout?.notes ?: "",
-            updatedAt = System.currentTimeMillis()
+            attendanceList = attendanceList,
+            pendingAdvances = advances,
+            existingPayout = existingPayout
         )
     }
 
     suspend fun saveSalaryPayout(payout: StaffSalaryPayout): Long = withContext(Dispatchers.IO) {
+        requireWriteAccess()
         val id = staffDao.insertOrUpdatePayout(payout)
         StaffCloudSync.syncPayout(payout.copy(id = id))
 
-        if (payout.paymentStatus == StaffSalaryPayout.STATUS_PAID && payout.totalAdvancesDeducted > 0) {
-            // Mark pending advances as deducted for this month and sync settled advances to cloud
-            val pending = staffDao.getPendingAdvancesForEmployee(payout.employeeId)
+        if (payout.paymentStatus == StaffSalaryPayout.STATUS_PAID && payout.totalAdvancesDeducted > 0.0) {
+            // Only settle pending advances up to this payout month's last day (FIX 3c)
+            val monthEnd = StaffPayrollCalculator.monthEndDate(payout.monthYear)
+            val pending = staffDao.getPendingAdvancesForEmployeeUpTo(payout.employeeId, monthEnd)
             val settled = mutableListOf<StaffAdvance>()
             pending.forEach { adv ->
                 staffDao.updateAdvanceDeductionStatus(adv.id, true, payout.monthYear)

@@ -78,6 +78,7 @@ object StaffCloudSync {
         "pfDeduction" to emp.pfDeduction.coerceAtLeast(0.0),
         "esiDeduction" to emp.esiDeduction.coerceAtLeast(0.0),
         "joiningDate" to emp.joiningDate.trim().take(30),
+        "weeklyOffDay" to emp.weeklyOffDay.trim().take(20).ifBlank { Employee.WEEKLY_OFF_SUNDAY },
         "isActive" to emp.isActive,
         "notes" to emp.notes.take(1000),
         "createdAt" to emp.createdAt.coerceAtLeast(0L)
@@ -104,6 +105,7 @@ object StaffCloudSync {
             pfDeduction = (data["pfDeduction"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
             esiDeduction = (data["esiDeduction"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
             joiningDate = (data["joiningDate"] as? String) ?: "",
+            weeklyOffDay = (data["weeklyOffDay"] as? String)?.trim()?.ifBlank { Employee.WEEKLY_OFF_SUNDAY } ?: Employee.WEEKLY_OFF_SUNDAY,
             isActive = (data["isActive"] as? Boolean) ?: true,
             notes = (data["notes"] as? String) ?: "",
             createdAt = (data["createdAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
@@ -179,6 +181,7 @@ object StaffCloudSync {
         "totalHalfDays" to p.totalHalfDays.coerceAtLeast(0.0),
         "totalAbsentDays" to p.totalAbsentDays.coerceAtLeast(0.0),
         "totalPaidLeaveDays" to p.totalPaidLeaveDays.coerceAtLeast(0.0),
+        "totalWeeklyOffDays" to p.totalWeeklyOffDays.coerceAtLeast(0.0),
         "totalOvertimeHours" to p.totalOvertimeHours.coerceAtLeast(0.0),
         "totalOvertimePay" to p.totalOvertimePay.coerceAtLeast(0.0),
         "allowance" to p.allowance.coerceAtLeast(0.0),
@@ -192,6 +195,9 @@ object StaffCloudSync {
         "paymentDate" to p.paymentDate?.trim()?.take(30),
         "paymentMode" to p.paymentMode.trim().take(40).ifBlank { "CASH" },
         "notes" to p.notes.take(1000),
+        "isAllowanceOverridden" to p.isAllowanceOverridden,
+        "isBonusOverridden" to p.isBonusOverridden,
+        "isOtherDeductionsOverridden" to p.isOtherDeductionsOverridden,
         "updatedAt" to p.updatedAt.coerceAtLeast(0L)
     )
 
@@ -207,6 +213,7 @@ object StaffCloudSync {
             totalHalfDays = (data["totalHalfDays"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
             totalAbsentDays = (data["totalAbsentDays"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
             totalPaidLeaveDays = (data["totalPaidLeaveDays"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
+            totalWeeklyOffDays = (data["totalWeeklyOffDays"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
             totalOvertimeHours = (data["totalOvertimeHours"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
             totalOvertimePay = (data["totalOvertimePay"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
             allowance = (data["allowance"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
@@ -220,6 +227,9 @@ object StaffCloudSync {
             paymentDate = data["paymentDate"] as? String,
             paymentMode = (data["paymentMode"] as? String) ?: "CASH",
             notes = (data["notes"] as? String) ?: "",
+            isAllowanceOverridden = (data["isAllowanceOverridden"] as? Boolean) ?: false,
+            isBonusOverridden = (data["isBonusOverridden"] as? Boolean) ?: false,
+            isOtherDeductionsOverridden = (data["isOtherDeductionsOverridden"] as? Boolean) ?: false,
             updatedAt = (data["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
         )
     }

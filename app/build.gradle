@@ -23,7 +23,6 @@ android {
         versionName "1.0.10"
 
         vectorDrawables.useSupportLibrary = true
-        buildConfigField "String", "FIREBASE_API_KEY", "\"debug_key\""
         buildConfigField "boolean", "IS_AMAZON", "false"
         buildConfigField "String", "STORE_NAME", "\"play\""
 
@@ -56,11 +55,8 @@ android {
         }
 
         release {
-            if (file("keystore.jks").exists() && System.getenv("KEYSTORE_PASSWORD")) {
-                signingConfig = signingConfigs.release
-            } else {
-                signingConfig = signingConfigs.debug
-            }
+            // Never silently fall back to debug keystore for release builds.
+            signingConfig = signingConfigs.release
             minifyEnabled = true
             shrinkResources = true
             debuggable = false
@@ -69,8 +65,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-
-            buildConfigField "String", "FIREBASE_API_KEY", "\"prod_key\""
         }
     }
 
@@ -115,6 +109,36 @@ ksp {
     arg("room.incremental", "true")
     arg("room.generateKotlin", "true")
     arg("room.expandProjection", "true")
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+// Fail release builds loudly if release keystore or signing env vars are missing,
+// while leaving debug builds, unit tests, and signingReport unaffected.
+gradle.taskGraph.whenReady { taskGraph ->
+    def isReleaseTask = taskGraph.allTasks.any { task ->
+        def name = task.name.toLowerCase()
+        (name.contains("release") && (
+            name.contains("assemble") ||
+            name.contains("bundle") ||
+            name.contains("package") ||
+            name.contains("sign") ||
+            name.contains("publish")
+        ))
+    }
+    if (isReleaseTask) {
+        def missing = []
+        if (!file("keystore.jks").exists()) missing << "app/keystore.jks file"
+        if (!System.getenv("KEYSTORE_PASSWORD")) missing << "KEYSTORE_PASSWORD env var"
+        if (!System.getenv("KEY_ALIAS")) missing << "KEY_ALIAS env var"
+        if (!System.getenv("KEY_PASSWORD")) missing << "KEY_PASSWORD env var"
+        if (!missing.isEmpty()) {
+            throw new GradleException(
+                "Release build blocked: signing configuration incomplete! Missing: ${missing.join(', ')}. " +
+                "Release APK/AAB kabhi bhi debug keystore se sign nahi hoga. " +
+                "Kripya app/keystore.jks rakhein aur KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD env vars set karein."
+            )
+        }
+    }
 }
 
 dependencies {
@@ -206,6 +230,9 @@ dependencies {
     // ✅ Google Play requirement: 8.0.0+
     // See migration guide: https://developer.android.com/google/play/billing/migrate-to-latest
     implementation 'com.android.billingclient:billing-ktx:8.0.0'
+
+    // Unit Testing
+    testImplementation 'junit:junit:4.13.2'
 
     // Unused QR Code dependencies commented out so legacy non-edge-to-edge
     // CaptureActivity is not merged into the release manifest (Android 15 SDK 35+)

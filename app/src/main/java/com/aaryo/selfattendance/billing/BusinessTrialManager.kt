@@ -6,6 +6,8 @@ import android.provider.Settings
 import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.FirebaseFunctions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -150,6 +152,8 @@ class BusinessTrialManager(private val context: Context) {
         val user = auth.currentUser
         val deviceFingerprint = getDeviceFingerprint(context)
         val candidateTimes = mutableListOf<Long>()
+        var authoritativeServerNow = getEffectiveCurrentTime()
+        var cloudFunctionVerified = false
 
         // 1. Check on-device persistent storage (survives uninstallations)
         PersistentDeviceStorage.readAnchorTime(context)?.let {
@@ -162,29 +166,39 @@ class BusinessTrialManager(private val context: Context) {
             candidateTimes.add(localStart)
         }
 
-        // 3. Check Firestore Cloud anchors
+        // 3. Server-side verification via verifyUserTrial Cloud Function (Admin SDK).
+        //    Checks uid, dev_{fingerprint}, email_{hash}, and users/{uid} without
+        //    exposing other users' businessTrials documents to client Firestore reads.
         if (user != null) {
             try {
-                // 3A. Check Device Fingerprint in Firestore (Prevents account-switching on same phone)
-                try {
-                    val devDocRef = firestore.collection(TRIAL_COLLECTION).document("dev_$deviceFingerprint")
-                    val devSnap = devDocRef.get().await()
-                    if (devSnap.exists()) {
-                        val time = devSnap.getTimestamp("trialStartTime")?.toDate()?.time
-                            ?: devSnap.getLong("trialStartTime")
-                        if (time != null && time > MIN_VALID_TIMESTAMP) {
-                            candidateTimes.add(time)
-                            Log.d(TAG, "Found Firestore device trial anchor: $time")
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.d(TAG, "devDoc query skipped: ${e.message}")
-                }
+                val result = FirebaseFunctions.getInstance("us-central1")
+                    .getHttpsCallable("verifyUserTrial")
+                    .call(hashMapOf("deviceFingerprint" to deviceFingerprint))
+                    .await()
 
-                // 3B. Check User UID in Firestore
+                @Suppress("UNCHECKED_CAST")
+                val payload = result.getData() as? Map<String, Any?>
+                val serverTrialStart = (payload?.get("trialStartTime") as? Number)?.toLong()
+                val serverTime = (payload?.get("serverTime") as? Number)?.toLong()
+
+                if (serverTrialStart != null && serverTrialStart > MIN_VALID_TIMESTAMP) {
+                    candidateTimes.add(serverTrialStart)
+                    cloudFunctionVerified = true
+                }
+                if (serverTime != null && serverTime > authoritativeServerNow) {
+                    authoritativeServerNow = serverTime
+                    prefs.edit().putLong(KEY_LAST_KNOWN_TIME, serverTime).apply()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "verifyUserTrial callable unavailable, falling back to owner Firestore docs: ${e.message}")
+            }
+
+            // 3B. Fallback / supplemental owner-only Firestore reads (strictly allowed by tightened rules)
+            if (!cloudFunctionVerified) {
                 try {
-                    val uidDocRef = firestore.collection(TRIAL_COLLECTION).document(user.uid)
-                    val uidSnap = uidDocRef.get().await()
+                    val uidSnap = firestore.collection(TRIAL_COLLECTION).document(user.uid).get().await()
                     if (uidSnap.exists()) {
                         val time = uidSnap.getTimestamp("trialStartTime")?.toDate()?.time
                             ?: uidSnap.getLong("trialStartTime")
@@ -193,11 +207,12 @@ class BusinessTrialManager(private val context: Context) {
                             Log.d(TAG, "Found Firestore UID trial anchor: $time")
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.d(TAG, "uidDoc query skipped: ${e.message}")
                 }
 
-                // 3C. Check User Profile in Firestore
                 try {
                     val userProfileSnap = firestore.collection(USERS_COLLECTION).document(user.uid).get().await()
                     if (userProfileSnap.exists()) {
@@ -207,29 +222,11 @@ class BusinessTrialManager(private val context: Context) {
                             candidateTimes.add(profileTime)
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.d(TAG, "userProfile query skipped: ${e.message}")
                 }
-
-                // 3D. Check Normalized Email in Firestore
-                val emailDocKey = emailKeyFor(user.email)
-                if (emailDocKey != null) {
-                    try {
-                        val emailSnap = firestore.collection(TRIAL_COLLECTION).document("email_$emailDocKey").get().await()
-                        if (emailSnap.exists()) {
-                            val emailTime = emailSnap.getTimestamp("trialStartTime")?.toDate()?.time
-                                ?: emailSnap.getLong("trialStartTime")
-                            if (emailTime != null && emailTime > MIN_VALID_TIMESTAMP) {
-                                candidateTimes.add(emailTime)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.d(TAG, "emailSnap query skipped: ${e.message}")
-                    }
-                }
-
-            } catch (dbErr: Exception) {
-                Log.w(TAG, "Firestore sync query error: ${dbErr.message}")
             }
         }
 
@@ -237,12 +234,11 @@ class BusinessTrialManager(private val context: Context) {
         val earliestTime = candidateTimes.filter { it > MIN_VALID_TIMESTAMP }.minOrNull()
 
         if (earliestTime != null) {
-            // Existing trial found! Compute true elapsed time from the original start date
             val expiry = earliestTime + TimeUnit.DAYS.toMillis(TRIAL_DURATION_DAYS.toLong())
-            val diff = System.currentTimeMillis() - earliestTime
+            val diff = Math.max(0L, authoritativeServerNow - earliestTime)
             val elapsed = TimeUnit.MILLISECONDS.toDays(diff).toInt()
             val remaining = Math.max(0, TRIAL_DURATION_DAYS - elapsed)
-            val isActive = elapsed < TRIAL_DURATION_DAYS
+            val isActive = elapsed < TRIAL_DURATION_DAYS && authoritativeServerNow < expiry
 
             prefs.edit()
                 .putLong(KEY_BUSINESS_TRIAL_START, earliestTime)
@@ -251,15 +247,15 @@ class BusinessTrialManager(private val context: Context) {
                 .putInt(KEY_BUSINESS_TRIAL_REMAINING_DAYS, remaining)
                 .putInt(KEY_BUSINESS_TRIAL_ELAPSED_DAYS, elapsed)
                 .putBoolean(KEY_FORCE_EXPIRED, !isActive)
-                .putBoolean(KEY_VERIFIED_BY_SERVER, true)
-                .putLong(KEY_LAST_SERVER_SYNC, System.currentTimeMillis())
+                .putBoolean(KEY_VERIFIED_BY_SERVER, cloudFunctionVerified || user != null)
+                .putLong(KEY_LAST_SERVER_SYNC, authoritativeServerNow)
                 .apply()
 
             // Ensure physical device storage also has this true anchor
             PersistentDeviceStorage.saveAnchorTime(context, earliestTime)
 
-            // Propagate anchor to all cloud anchors if user is logged in
-            if (user != null) {
+            // Propagate client anchors if Cloud Function was unavailable
+            if (user != null && !cloudFunctionVerified) {
                 writeCloudAnchorsIfMissing(user, earliestTime, deviceFingerprint)
             }
 
@@ -267,7 +263,7 @@ class BusinessTrialManager(private val context: Context) {
             return true
         } else {
             // Brand new first-time trial initialization
-            val newStartTime = System.currentTimeMillis()
+            val newStartTime = authoritativeServerNow
             val newExpiry = newStartTime + TimeUnit.DAYS.toMillis(TRIAL_DURATION_DAYS.toLong())
 
             prefs.edit()
@@ -277,13 +273,13 @@ class BusinessTrialManager(private val context: Context) {
                 .putInt(KEY_BUSINESS_TRIAL_REMAINING_DAYS, TRIAL_DURATION_DAYS)
                 .putInt(KEY_BUSINESS_TRIAL_ELAPSED_DAYS, 0)
                 .putBoolean(KEY_FORCE_EXPIRED, false)
-                .putBoolean(KEY_VERIFIED_BY_SERVER, true)
-                .putLong(KEY_LAST_SERVER_SYNC, System.currentTimeMillis())
+                .putBoolean(KEY_VERIFIED_BY_SERVER, cloudFunctionVerified || user != null)
+                .putLong(KEY_LAST_SERVER_SYNC, authoritativeServerNow)
                 .apply()
 
             PersistentDeviceStorage.saveAnchorTime(context, newStartTime)
 
-            if (user != null) {
+            if (user != null && !cloudFunctionVerified) {
                 writeCloudAnchorsIfMissing(user, newStartTime, deviceFingerprint)
             }
 
@@ -293,57 +289,70 @@ class BusinessTrialManager(private val context: Context) {
     }
 
     /**
-     * Persists trial start time to Firestore under both UID, Device Fingerprint, and Email.
+     * Fallback anchor persistence when Cloud Function is offline.
+     * Uses create-only semantics (never overwrites existing records in Firestore rules)
+     * and omits email from device-keyed documents to minimize PII exposure.
      */
     private suspend fun writeCloudAnchorsIfMissing(
         user: com.google.firebase.auth.FirebaseUser,
         startTime: Long,
         deviceFingerprint: String
     ) {
-        val baseData = hashMapOf(
+        val ownerData = hashMapOf(
             "uid" to user.uid,
             "email" to (user.email ?: ""),
             "trialStartTime" to com.google.firebase.Timestamp(Date(startTime)),
             "deviceFingerprint" to deviceFingerprint,
             "createdAt" to com.google.firebase.Timestamp.now()
         )
+        val deviceMinimalData = hashMapOf(
+            "uid" to user.uid,
+            "email" to "",
+            "trialStartTime" to com.google.firebase.Timestamp(Date(startTime)),
+            "deviceFingerprint" to deviceFingerprint,
+            "createdAt" to com.google.firebase.Timestamp.now()
+        )
 
-        // 1. UID document
+        // 1. UID document (owner-readable & create-once)
         try {
             val uidDocRef = firestore.collection(TRIAL_COLLECTION).document(user.uid)
             val uidSnap = uidDocRef.get().await()
             if (!uidSnap.exists()) {
-                uidDocRef.set(baseData).await()
+                uidDocRef.set(ownerData).await()
                 Log.d(TAG, "Saved trial to businessTrials/${user.uid}")
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.d(TAG, "Save to businessTrials/${user.uid} failed: ${e.message}")
+            Log.d(TAG, "Save to businessTrials/${user.uid} skipped: ${e.message}")
         }
 
-        // 2. Device Fingerprint document
+        // 2. Device Fingerprint document (create-only; existing doc safely rejected by rules)
         try {
-            val devDocRef = firestore.collection(TRIAL_COLLECTION).document("dev_$deviceFingerprint")
-            val devSnap = devDocRef.get().await()
-            if (!devSnap.exists()) {
-                devDocRef.set(baseData).await()
-                Log.d(TAG, "Saved trial to businessTrials/dev_$deviceFingerprint")
-            }
+            firestore.collection(TRIAL_COLLECTION)
+                .document("dev_$deviceFingerprint")
+                .set(deviceMinimalData)
+                .await()
+            Log.d(TAG, "Saved trial to businessTrials/dev_$deviceFingerprint")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.d(TAG, "Save to businessTrials/dev_$deviceFingerprint failed: ${e.message}")
+            Log.d(TAG, "Save to businessTrials/dev_$deviceFingerprint skipped: ${e.message}")
         }
 
-        // 3. Email document
+        // 3. Email document (create-only; existing doc safely rejected by rules)
         val emailDocKey = emailKeyFor(user.email)
         if (emailDocKey != null) {
             try {
-                val emailDocRef = firestore.collection(TRIAL_COLLECTION).document("email_$emailDocKey")
-                val emailSnap = emailDocRef.get().await()
-                if (!emailSnap.exists()) {
-                    emailDocRef.set(baseData).await()
-                    Log.d(TAG, "Saved trial to businessTrials/email_$emailDocKey")
-                }
+                firestore.collection(TRIAL_COLLECTION)
+                    .document("email_$emailDocKey")
+                    .set(ownerData)
+                    .await()
+                Log.d(TAG, "Saved trial to businessTrials/email_$emailDocKey")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.d(TAG, "Save to businessTrials/email_$emailDocKey failed: ${e.message}")
+                Log.d(TAG, "Save to businessTrials/email_$emailDocKey skipped: ${e.message}")
             }
         }
     }

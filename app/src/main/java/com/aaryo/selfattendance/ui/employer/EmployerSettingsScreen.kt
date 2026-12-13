@@ -38,6 +38,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.aaryo.selfattendance.BuildConfig
 import com.aaryo.selfattendance.billing.BillingManager
+import com.aaryo.selfattendance.billing.BusinessAccess
 import com.aaryo.selfattendance.billing.BusinessTrialManager
 import com.aaryo.selfattendance.data.local.PreferencesManager
 import com.aaryo.selfattendance.notifications.AppNotificationManager
@@ -74,6 +75,9 @@ fun EmployerSettingsScreen(
     }
     val isTrialActive = remember(isBusinessPro, trialSyncVersion) { trialManager.isTrialActive() }
     val remainingDays = remember(isBusinessPro, trialSyncVersion) { trialManager.getRemainingDays() }
+    val isWriteAllowed = remember(isBusinessPro, isTrialActive, trialSyncVersion) {
+        BusinessAccess.isAllowed(trialManager, billingManager)
+    }
 
     val businessName by viewModel.businessName.collectAsState()
     val businessOwnerName by viewModel.businessOwnerName.collectAsState()
@@ -93,6 +97,11 @@ fun EmployerSettingsScreen(
     var reminderMinute by remember { mutableIntStateOf(prefs.reminderMinute) }
     var showBackupSuccessDialog by remember { mutableStateOf(false) }
     var showRestoreConfirmDialog by remember { mutableStateOf(false) }
+    var showBusinessPlansSheet by remember { mutableStateOf(false) }
+
+    if (showBusinessPlansSheet) {
+        BusinessPlansBottomSheet(onDismiss = { showBusinessPlansSheet = false })
+    }
 
     val formattedLastBackup = remember(lastBackupTime) {
         if (lastBackupTime <= 0L) {
@@ -107,6 +116,12 @@ fun EmployerSettingsScreen(
     LaunchedEffect(viewModel.snackBarMessage) {
         viewModel.snackBarMessage.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(viewModel.showUpgradeSheet) {
+        viewModel.showUpgradeSheet.collect {
+            showBusinessPlansSheet = true
         }
     }
 
@@ -280,12 +295,15 @@ fun EmployerSettingsScreen(
                         Spacer(Modifier.height(14.dp))
 
                         Button(
-                            onClick = { showEditProfileDialog = true },
+                            onClick = {
+                                if (isWriteAllowed) showEditProfileDialog = true
+                                else showBusinessPlansSheet = true
+                            },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue)
                         ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(if (isWriteAllowed) Icons.Default.Edit else Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Update Business Profile", fontWeight = FontWeight.SemiBold)
                         }

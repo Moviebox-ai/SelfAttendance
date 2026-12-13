@@ -38,12 +38,33 @@ fun AdvanceKhataScreen(
     val advances by viewModel.allAdvances.collectAsState()
     val totalPending by viewModel.totalPendingAdvances.collectAsState()
     val employees by viewModel.activeEmployees.collectAsState()
+    val isBusinessPro by viewModel.isBusinessPro.collectAsState()
+    val isWriteAllowed = remember(isBusinessPro) { viewModel.isWriteAllowed() }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var showAddAdvanceDialog by remember { mutableStateOf(false) }
     var deletingAdvance by remember { mutableStateOf<StaffAdvance?>(null) }
+    var showBusinessPlansSheet by remember { mutableStateOf(false) }
     val empMap = remember(employees) { employees.associateBy { it.id } }
 
+    if (showBusinessPlansSheet) {
+        BusinessPlansBottomSheet(onDismiss = { showBusinessPlansSheet = false })
+    }
+
+    LaunchedEffect(viewModel.snackBarMessage) {
+        viewModel.snackBarMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(viewModel.showUpgradeSheet) {
+        viewModel.showUpgradeSheet.collect {
+            showBusinessPlansSheet = true
+        }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Advance / Loan Khata", fontWeight = FontWeight.Bold) },
@@ -56,8 +77,11 @@ fun AdvanceKhataScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { showAddAdvanceDialog = true },
-                icon = { Icon(Icons.Default.AddCard, contentDescription = null) },
+                onClick = {
+                    if (isWriteAllowed) showAddAdvanceDialog = true
+                    else showBusinessPlansSheet = true
+                },
+                icon = { Icon(if (isWriteAllowed) Icons.Default.AddCard else Icons.Default.Lock, contentDescription = null) },
                 text = { Text("Give Advance") }
             )
         }
@@ -68,6 +92,12 @@ fun AdvanceKhataScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
+            if (!isWriteAllowed) {
+                TrialExpiredReadOnlyBanner(
+                    onUpgradeClick = { showBusinessPlansSheet = true },
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
             // Outstanding Summary Banner
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -151,7 +181,8 @@ fun AdvanceKhataScreen(
                                 viewModel.toggleAdvanceStatus(advance.id, !advance.isDeducted, if (!advance.isDeducted) LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM")) else null)
                             },
                             onDelete = {
-                                deletingAdvance = advance
+                                if (isWriteAllowed) deletingAdvance = advance
+                                else showBusinessPlansSheet = true
                             }
                         )
                     }

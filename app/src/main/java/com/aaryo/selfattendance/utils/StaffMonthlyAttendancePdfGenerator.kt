@@ -68,6 +68,10 @@ object StaffMonthlyAttendancePdfGenerator {
     private val COLOR_OT_BG       = Color.rgb(219, 234, 254)
     private val COLOR_LEAVE_TXT   = Color.rgb(109, 40, 217)
     private val COLOR_LEAVE_BG    = Color.rgb(237, 233, 254)
+    private val COLOR_WO_TXT      = Color.rgb(13, 148, 136)
+    private val COLOR_WO_BG       = Color.rgb(204, 251, 241)
+    private val COLOR_HOL_TXT     = Color.rgb(67, 56, 202)
+    private val COLOR_HOL_BG      = Color.rgb(224, 231, 255)
     private val COLOR_EMPTY_TXT   = Color.rgb(148, 163, 184)
 
     /**
@@ -121,14 +125,15 @@ object StaffMonthlyAttendancePdfGenerator {
                 val colNameX = colNumX + colNumW
                 val colNameW = 106f
                 val daysStartX = colNameX + colNameW
-                val daysTotalW = 542.5f
+                val daysTotalW = 518.5f
                 val dayColW = daysTotalW / daysInMonth
                 val sumStartX = daysStartX + daysTotalW
                 val colPW = 25f
                 val colHW = 24f
                 val colAW = 24f
+                val colWoW = 24f
                 val colLW = 24f
-                val colOtW = marginR - (sumStartX + colPW + colHW + colAW + colLW)
+                val colOtW = marginR - (sumStartX + colPW + colHW + colAW + colWoW + colLW)
 
                 // Reusable paints
                 val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -186,6 +191,7 @@ object StaffMonthlyAttendancePdfGenerator {
                 var grandPresent = 0
                 var grandHalf = 0
                 var grandAbsent = 0
+                var grandWeeklyOff = 0
                 var grandLeave = 0
                 var grandOtHours = 0.0
 
@@ -210,12 +216,14 @@ object StaffMonthlyAttendancePdfGenerator {
                     // 2. Legend Strip
                     val legendY = 86f
                     drawLegendBadge(canvas, marginL, legendY, "P", "Present", COLOR_PRESENT_BG, COLOR_PRESENT_TXT)
-                    drawLegendBadge(canvas, marginL + 84f, legendY, "H", "Half Day", COLOR_HALF_BG, COLOR_HALF_TXT)
-                    drawLegendBadge(canvas, marginL + 172f, legendY, "A", "Absent", COLOR_ABSENT_BG, COLOR_ABSENT_TXT)
-                    drawLegendBadge(canvas, marginL + 252f, legendY, "OT", "Overtime", COLOR_OT_BG, COLOR_OT_TXT)
-                    drawLegendBadge(canvas, marginL + 344f, legendY, "L", "Paid Leave", COLOR_LEAVE_BG, COLOR_LEAVE_TXT)
-                    drawLegendBadge(canvas, marginL + 444f, legendY, "-", "Unmarked", COLOR_ROW_ALT, COLOR_EMPTY_TXT)
-                    drawLegendBadge(canvas, marginL + 544f, legendY, "SUN", "Sunday", COLOR_SUNDAY_BG, COLOR_ABSENT_TXT)
+                    drawLegendBadge(canvas, marginL + 74f, legendY, "H", "Half Day", COLOR_HALF_BG, COLOR_HALF_TXT)
+                    drawLegendBadge(canvas, marginL + 154f, legendY, "A", "Absent", COLOR_ABSENT_BG, COLOR_ABSENT_TXT)
+                    drawLegendBadge(canvas, marginL + 226f, legendY, "WO", "Weekly Off", COLOR_WO_BG, COLOR_WO_TXT)
+                    drawLegendBadge(canvas, marginL + 318f, legendY, "HO", "Holiday", COLOR_HOL_BG, COLOR_HOL_TXT)
+                    drawLegendBadge(canvas, marginL + 398f, legendY, "OT", "Overtime", COLOR_OT_BG, COLOR_OT_TXT)
+                    drawLegendBadge(canvas, marginL + 482f, legendY, "L", "Paid Leave", COLOR_LEAVE_BG, COLOR_LEAVE_TXT)
+                    drawLegendBadge(canvas, marginL + 572f, legendY, "-", "Unmarked", COLOR_ROW_ALT, COLOR_EMPTY_TXT)
+                    drawLegendBadge(canvas, marginL + 662f, legendY, "SUN", "Sunday", COLOR_SUNDAY_BG, COLOR_ABSENT_TXT)
 
                     // 3. Table Header
                     val tblTop = 98f
@@ -249,10 +257,12 @@ object StaffMonthlyAttendancePdfGenerator {
                     canvas.drawText("H", sumStartX + colPW + colHW / 2f, tblTop + 15f, sumPaint)
                     sumPaint.color = COLOR_ABSENT_TXT
                     canvas.drawText("A", sumStartX + colPW + colHW + colAW / 2f, tblTop + 15f, sumPaint)
+                    sumPaint.color = COLOR_WO_TXT
+                    canvas.drawText("WO", sumStartX + colPW + colHW + colAW + colWoW / 2f, tblTop + 15f, sumPaint)
                     sumPaint.color = COLOR_LEAVE_TXT
-                    canvas.drawText("L", sumStartX + colPW + colHW + colAW + colLW / 2f, tblTop + 15f, sumPaint)
+                    canvas.drawText("L", sumStartX + colPW + colHW + colAW + colWoW + colLW / 2f, tblTop + 15f, sumPaint)
                     sumPaint.color = COLOR_OT_TXT
-                    canvas.drawText("OT", sumStartX + colPW + colHW + colAW + colLW + colOtW / 2f, tblTop + 15f, sumPaint)
+                    canvas.drawText("OT", sumStartX + colPW + colHW + colAW + colWoW + colLW + colOtW / 2f, tblTop + 15f, sumPaint)
 
                     canvas.drawRect(marginL, tblTop, marginR, tblTop + hdrH, borderPaint)
 
@@ -272,6 +282,7 @@ object StaffMonthlyAttendancePdfGenerator {
                         var pCount = 0
                         var hCount = 0
                         var aCount = 0
+                        var woCount = 0
                         var lCount = 0
                         var otHrs = 0.0
 
@@ -286,6 +297,8 @@ object StaffMonthlyAttendancePdfGenerator {
                                     StaffAttendance.STATUS_PRESENT -> pCount++
                                     StaffAttendance.STATUS_HALF_DAY -> hCount++
                                     StaffAttendance.STATUS_ABSENT -> aCount++
+                                    StaffAttendance.STATUS_WEEKLY_OFF,
+                                    StaffAttendance.STATUS_HOLIDAY -> woCount++
                                     StaffAttendance.STATUS_PAID_LEAVE -> lCount++
                                     StaffAttendance.STATUS_OVERTIME -> {
                                         pCount++
@@ -315,6 +328,7 @@ object StaffMonthlyAttendancePdfGenerator {
                         grandPresent += pCount
                         grandHalf += hCount
                         grandAbsent += aCount
+                        grandWeeklyOff += woCount
                         grandLeave += lCount
                         grandOtHours += otHrs
 
@@ -332,11 +346,13 @@ object StaffMonthlyAttendancePdfGenerator {
                         canvas.drawText(hCount.toString(), sumStartX + colPW + colHW / 2f, y + 14f, sumPaint)
                         sumPaint.color = COLOR_ABSENT_TXT
                         canvas.drawText(aCount.toString(), sumStartX + colPW + colHW + colAW / 2f, y + 14f, sumPaint)
+                        sumPaint.color = COLOR_WO_TXT
+                        canvas.drawText(woCount.toString(), sumStartX + colPW + colHW + colAW + colWoW / 2f, y + 14f, sumPaint)
                         sumPaint.color = COLOR_LEAVE_TXT
-                        canvas.drawText(lCount.toString(), sumStartX + colPW + colHW + colAW + colLW / 2f, y + 14f, sumPaint)
+                        canvas.drawText(lCount.toString(), sumStartX + colPW + colHW + colAW + colWoW + colLW / 2f, y + 14f, sumPaint)
                         sumPaint.color = COLOR_OT_TXT
                         val otLabel = if (otHrs > 0.0) formatHours(otHrs) else "0"
-                        canvas.drawText(otLabel, sumStartX + colPW + colHW + colAW + colLW + colOtW / 2f, y + 14f, sumPaint)
+                        canvas.drawText(otLabel, sumStartX + colPW + colHW + colAW + colWoW + colLW + colOtW / 2f, y + 14f, sumPaint)
 
                         // Vertical separators for #, Name, Summary cols
                         canvas.drawLine(colNameX, y, colNameX, y + rowH, borderPaint)
@@ -344,7 +360,8 @@ object StaffMonthlyAttendancePdfGenerator {
                         canvas.drawLine(sumStartX + colPW, y, sumStartX + colPW, y + rowH, borderPaint)
                         canvas.drawLine(sumStartX + colPW + colHW, y, sumStartX + colPW + colHW, y + rowH, borderPaint)
                         canvas.drawLine(sumStartX + colPW + colHW + colAW, y, sumStartX + colPW + colHW + colAW, y + rowH, borderPaint)
-                        canvas.drawLine(sumStartX + colPW + colHW + colAW + colLW, y, sumStartX + colPW + colHW + colAW + colLW, y + rowH, borderPaint)
+                        canvas.drawLine(sumStartX + colPW + colHW + colAW + colWoW, y, sumStartX + colPW + colHW + colAW + colWoW, y + rowH, borderPaint)
+                        canvas.drawLine(sumStartX + colPW + colHW + colAW + colWoW + colLW, y, sumStartX + colPW + colHW + colAW + colWoW + colLW, y + rowH, borderPaint)
 
                         canvas.drawRect(marginL, y, marginR, y + rowH, borderPaint)
                         y += rowH
@@ -367,10 +384,12 @@ object StaffMonthlyAttendancePdfGenerator {
                         canvas.drawText(grandHalf.toString(), sumStartX + colPW + colHW / 2f, y + 15f, sumPaint)
                         sumPaint.color = COLOR_ABSENT_TXT
                         canvas.drawText(grandAbsent.toString(), sumStartX + colPW + colHW + colAW / 2f, y + 15f, sumPaint)
+                        sumPaint.color = COLOR_WO_TXT
+                        canvas.drawText(grandWeeklyOff.toString(), sumStartX + colPW + colHW + colAW + colWoW / 2f, y + 15f, sumPaint)
                         sumPaint.color = COLOR_LEAVE_TXT
-                        canvas.drawText(grandLeave.toString(), sumStartX + colPW + colHW + colAW + colLW / 2f, y + 15f, sumPaint)
+                        canvas.drawText(grandLeave.toString(), sumStartX + colPW + colHW + colAW + colWoW + colLW / 2f, y + 15f, sumPaint)
                         sumPaint.color = COLOR_OT_TXT
-                        canvas.drawText(formatHours(grandOtHours), sumStartX + colPW + colHW + colAW + colLW + colOtW / 2f, y + 15f, sumPaint)
+                        canvas.drawText(formatHours(grandOtHours), sumStartX + colPW + colHW + colAW + colWoW + colLW + colOtW / 2f, y + 15f, sumPaint)
 
                         // Signature lines
                         val sigY = 556f
@@ -435,6 +454,7 @@ object StaffMonthlyAttendancePdfGenerator {
                 var pCount = 0
                 var hCount = 0
                 var aCount = 0
+                var woCount = 0
                 var lCount = 0
                 var otHrs = 0.0
 
@@ -446,6 +466,8 @@ object StaffMonthlyAttendancePdfGenerator {
                             StaffAttendance.STATUS_PRESENT -> pCount++
                             StaffAttendance.STATUS_HALF_DAY -> hCount++
                             StaffAttendance.STATUS_ABSENT -> aCount++
+                            StaffAttendance.STATUS_WEEKLY_OFF,
+                            StaffAttendance.STATUS_HOLIDAY -> woCount++
                             StaffAttendance.STATUS_PAID_LEAVE -> lCount++
                             StaffAttendance.STATUS_OVERTIME -> {
                                 pCount++
@@ -459,8 +481,8 @@ object StaffMonthlyAttendancePdfGenerator {
                 }
 
                 val effectivePresent = pCount + (hCount * 0.5) + lCount
-                val markedDays = pCount + hCount + aCount + lCount
-                val attendancePct = if (markedDays > 0) ((effectivePresent / markedDays) * 100.0).toInt() else 0
+                val markedWorkingDays = pCount + hCount + aCount + lCount
+                val attendancePct = if (markedWorkingDays > 0) ((effectivePresent / markedWorkingDays) * 100.0).toInt() else 0
 
                 val pdf = PdfDocument()
                 val page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
@@ -533,7 +555,7 @@ object StaffMonthlyAttendancePdfGenerator {
                     Triple("Present", "$pCount", Pair(COLOR_PRESENT_BG, COLOR_PRESENT_TXT)),
                     Triple("Half Day", "$hCount", Pair(COLOR_HALF_BG, COLOR_HALF_TXT)),
                     Triple("Absent", "$aCount", Pair(COLOR_ABSENT_BG, COLOR_ABSENT_TXT)),
-                    Triple("Paid Leave", "$lCount", Pair(COLOR_LEAVE_BG, COLOR_LEAVE_TXT)),
+                    Triple("Off / Leave", "${woCount + lCount}", Pair(COLOR_WO_BG, COLOR_WO_TXT)),
                     Triple("Overtime", "${formatHours(otHrs)}h", Pair(COLOR_OT_BG, COLOR_OT_TXT)),
                     Triple("Rate", "$attendancePct%", Pair(COLOR_TOTAL_BG, COLOR_ROYAL))
                 )
@@ -729,6 +751,8 @@ object StaffMonthlyAttendancePdfGenerator {
         StaffAttendance.STATUS_ABSENT     -> Triple("A", COLOR_ABSENT_BG, COLOR_ABSENT_TXT)
         StaffAttendance.STATUS_OVERTIME   -> Triple("OT", COLOR_OT_BG, COLOR_OT_TXT)
         StaffAttendance.STATUS_PAID_LEAVE -> Triple("L", COLOR_LEAVE_BG, COLOR_LEAVE_TXT)
+        StaffAttendance.STATUS_WEEKLY_OFF -> Triple("WO", COLOR_WO_BG, COLOR_WO_TXT)
+        StaffAttendance.STATUS_HOLIDAY    -> Triple("HO", COLOR_HOL_BG, COLOR_HOL_TXT)
         else                              -> Triple("-", COLOR_ROW_ALT, COLOR_EMPTY_TXT)
     }
 
@@ -738,6 +762,8 @@ object StaffMonthlyAttendancePdfGenerator {
         StaffAttendance.STATUS_ABSENT     -> Triple("Absent", COLOR_ABSENT_BG, COLOR_ABSENT_TXT)
         StaffAttendance.STATUS_OVERTIME   -> Triple("Overtime", COLOR_OT_BG, COLOR_OT_TXT)
         StaffAttendance.STATUS_PAID_LEAVE -> Triple("Paid Leave", COLOR_LEAVE_BG, COLOR_LEAVE_TXT)
+        StaffAttendance.STATUS_WEEKLY_OFF -> Triple("Weekly Off", COLOR_WO_BG, COLOR_WO_TXT)
+        StaffAttendance.STATUS_HOLIDAY    -> Triple("Holiday", COLOR_HOL_BG, COLOR_HOL_TXT)
         else                              -> Triple("Not Marked", COLOR_ROW_ALT, COLOR_EMPTY_TXT)
     }
 

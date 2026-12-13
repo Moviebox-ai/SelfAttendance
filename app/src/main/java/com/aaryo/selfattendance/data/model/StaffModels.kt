@@ -30,6 +30,7 @@ data class Employee(
     val pfDeduction: Double = 0.0,
     val esiDeduction: Double = 0.0,
     val joiningDate: String = "",
+    val weeklyOffDay: String = WEEKLY_OFF_SUNDAY, // SUNDAY..SATURDAY or NONE
     val isActive: Boolean = true,
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis()
@@ -38,6 +39,26 @@ data class Employee(
         const val SALARY_TYPE_MONTHLY = "MONTHLY"
         const val SALARY_TYPE_DAILY = "DAILY_WAGE"
         const val SALARY_TYPE_HOURLY = "HOURLY"
+
+        const val WEEKLY_OFF_SUNDAY = "SUNDAY"
+        const val WEEKLY_OFF_MONDAY = "MONDAY"
+        const val WEEKLY_OFF_TUESDAY = "TUESDAY"
+        const val WEEKLY_OFF_WEDNESDAY = "WEDNESDAY"
+        const val WEEKLY_OFF_THURSDAY = "THURSDAY"
+        const val WEEKLY_OFF_FRIDAY = "FRIDAY"
+        const val WEEKLY_OFF_SATURDAY = "SATURDAY"
+        const val WEEKLY_OFF_NONE = "NONE"
+
+        val WEEKLY_OFF_OPTIONS = listOf(
+            WEEKLY_OFF_SUNDAY,
+            WEEKLY_OFF_MONDAY,
+            WEEKLY_OFF_TUESDAY,
+            WEEKLY_OFF_WEDNESDAY,
+            WEEKLY_OFF_THURSDAY,
+            WEEKLY_OFF_FRIDAY,
+            WEEKLY_OFF_SATURDAY,
+            WEEKLY_OFF_NONE
+        )
     }
 }
 
@@ -65,7 +86,7 @@ data class StaffAttendance(
     val id: Long = 0,
     val employeeId: Long,
     val date: String, // YYYY-MM-DD
-    val status: String, // PRESENT, ABSENT, HALF_DAY, OVERTIME, PAID_LEAVE
+    val status: String, // PRESENT, ABSENT, HALF_DAY, OVERTIME, PAID_LEAVE, WEEKLY_OFF, HOLIDAY
     val shiftName: String = "General",
     val checkInTime: String? = null,
     val checkOutTime: String? = null,
@@ -79,6 +100,8 @@ data class StaffAttendance(
         const val STATUS_HALF_DAY = "HALF_DAY"
         const val STATUS_OVERTIME = "OVERTIME"
         const val STATUS_PAID_LEAVE = "PAID_LEAVE"
+        const val STATUS_WEEKLY_OFF = "WEEKLY_OFF"
+        const val STATUS_HOLIDAY = "HOLIDAY"
     }
 }
 
@@ -139,6 +162,7 @@ data class StaffSalaryPayout(
     val totalHalfDays: Double = 0.0,
     val totalAbsentDays: Double = 0.0,
     val totalPaidLeaveDays: Double = 0.0,
+    val totalWeeklyOffDays: Double = 0.0,
     val totalOvertimeHours: Double = 0.0,
     val totalOvertimePay: Double = 0.0,
     val allowance: Double = 0.0,
@@ -152,6 +176,9 @@ data class StaffSalaryPayout(
     val paymentDate: String? = null,
     val paymentMode: String = "CASH", // CASH, UPI, BANK_TRANSFER
     val notes: String = "",
+    val isAllowanceOverridden: Boolean = false,
+    val isBonusOverridden: Boolean = false,
+    val isOtherDeductionsOverridden: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     companion object {

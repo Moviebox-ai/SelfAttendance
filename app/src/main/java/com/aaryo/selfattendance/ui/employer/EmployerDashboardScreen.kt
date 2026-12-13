@@ -77,6 +77,9 @@ fun EmployerDashboardScreen(
     }
     val isTrialActive = remember(isBusinessPro, trialSyncVersion) { trialManager.isTrialActive() }
     val remainingDays = remember(isBusinessPro, trialSyncVersion) { trialManager.getRemainingDays() }
+    val isWriteAllowed = remember(isBusinessPro, isTrialActive, trialSyncVersion) {
+        isBusinessPro || isTrialActive
+    }
 
     val businessName by viewModel.businessName.collectAsState()
     val employees by viewModel.activeEmployees.collectAsState()
@@ -104,6 +107,12 @@ fun EmployerDashboardScreen(
         }
     }
 
+    LaunchedEffect(viewModel.showUpgradeSheet) {
+        viewModel.showUpgradeSheet.collect {
+            showBusinessPlansSheet = true
+        }
+    }
+
     val attendanceMap = remember(todayAttendance) {
         todayAttendance.associateBy { it.employeeId }
     }
@@ -117,7 +126,12 @@ fun EmployerDashboardScreen(
     val absentCount = remember(todayAttendance) {
         todayAttendance.count { it.status == StaffAttendance.STATUS_ABSENT }
     }
-    val markedCount = presentCount + halfDayCount + absentCount
+    val offCount = remember(todayAttendance) {
+        todayAttendance.count {
+            it.status == StaffAttendance.STATUS_WEEKLY_OFF || it.status == StaffAttendance.STATUS_HOLIDAY
+        }
+    }
+    val markedCount = presentCount + halfDayCount + absentCount + offCount
     val pendingCount = (employees.size - markedCount).coerceAtLeast(0)
 
     val currentLocalDate = remember(todayDate) {
@@ -141,6 +155,10 @@ fun EmployerDashboardScreen(
             }
             "HALF_DAY" -> employees.filter { attendanceMap[it.id]?.status == StaffAttendance.STATUS_HALF_DAY }
             "ABSENT" -> employees.filter { attendanceMap[it.id]?.status == StaffAttendance.STATUS_ABSENT }
+            "OFF" -> employees.filter {
+                val s = attendanceMap[it.id]?.status
+                s == StaffAttendance.STATUS_WEEKLY_OFF || s == StaffAttendance.STATUS_HOLIDAY
+            }
             "PENDING" -> employees.filter { attendanceMap[it.id] == null }
             else -> employees
         }
@@ -195,8 +213,12 @@ fun EmployerDashboardScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.clickable {
-                                        tempBusinessName = businessName
-                                        showEditBusinessDialog = true
+                                        if (isWriteAllowed) {
+                                            tempBusinessName = businessName
+                                            showEditBusinessDialog = true
+                                        } else {
+                                            showBusinessPlansSheet = true
+                                        }
                                     }
                                 ) {
                                     Text(
@@ -595,6 +617,14 @@ fun EmployerDashboardScreen(
                 }
             }
 
+            if (!isWriteAllowed) {
+                item {
+                    TrialExpiredReadOnlyBanner(
+                        onUpgradeClick = { showBusinessPlansSheet = true }
+                    )
+                }
+            }
+
             // ── 5. Live Attendance Roster Header & Filter Chips ───────────────
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -661,6 +691,13 @@ fun EmployerDashboardScreen(
                                 label = "Absent ($absentCount)",
                                 isSelected = attendanceFilter == "ABSENT",
                                 onClick = { attendanceFilter = "ABSENT" }
+                            )
+                        }
+                        item {
+                            AttendanceFilterChip(
+                                label = "Off / Hol ($offCount)",
+                                isSelected = attendanceFilter == "OFF",
+                                onClick = { attendanceFilter = "OFF" }
                             )
                         }
                         item {
@@ -764,8 +801,16 @@ fun EmployerDashboardScreen(
                         onMarkPresent = { viewModel.markAttendance(employee.id, StaffAttendance.STATUS_PRESENT) },
                         onMarkHalfDay = { viewModel.markAttendance(employee.id, StaffAttendance.STATUS_HALF_DAY) },
                         onMarkAbsent = { viewModel.markAttendance(employee.id, StaffAttendance.STATUS_ABSENT) },
-                        onOvertimeClick = { showOvertimeDialog = employee },
-                        onAdvanceClick = { showAddAdvanceDialog = employee },
+                        onMarkWeeklyOff = { viewModel.markAttendance(employee.id, StaffAttendance.STATUS_WEEKLY_OFF) },
+                        onMarkHoliday = { viewModel.markAttendance(employee.id, StaffAttendance.STATUS_HOLIDAY) },
+                        onOvertimeClick = {
+                            if (isWriteAllowed) showOvertimeDialog = employee
+                            else showBusinessPlansSheet = true
+                        },
+                        onAdvanceClick = {
+                            if (isWriteAllowed) showAddAdvanceDialog = employee
+                            else showBusinessPlansSheet = true
+                        },
                         onCardClick = { navController.navigate("staff_detail/${employee.id}") }
                     )
                 }
@@ -1071,6 +1116,65 @@ private fun AttendanceFilterChip(
 }
 
 @Composable
+fun TrialExpiredReadOnlyBanner(
+    onUpgradeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onUpgradeClick() },
+        shape = RoundedCornerShape(14.dp),
+        color = CrimsonRed.copy(alpha = 0.09f),
+        border = BorderStroke(1.dp, CrimsonRed.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = "Trial Expired",
+                    tint = CrimsonRed,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column {
+                    Text(
+                        text = "Trial Expired — Read-Only Mode",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = CrimsonRed
+                    )
+                    Text(
+                        text = "Purana data safe & cloud backup active hai. Naya record add karne ke liye upgrade karein.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = onUpgradeClick,
+                shape = RoundedCornerShape(8.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CrimsonRed),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text("Upgrade", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
 fun ModernStaffAttendanceCard(
     employee: Employee,
     attendance: StaffAttendance?,
@@ -1078,11 +1182,15 @@ fun ModernStaffAttendanceCard(
     onMarkPresent: () -> Unit,
     onMarkHalfDay: () -> Unit,
     onMarkAbsent: () -> Unit,
+    onMarkWeeklyOff: (() -> Unit)? = null,
+    onMarkHoliday: (() -> Unit)? = null,
     onOvertimeClick: () -> Unit,
     onAdvanceClick: () -> Unit,
     onCardClick: () -> Unit
 ) {
     val status = attendance?.status
+    val tealColor = Color(0xFF0D9488)
+    val indigoColor = Color(0xFF4F46E5)
 
     Surface(
         modifier = Modifier
@@ -1170,7 +1278,7 @@ fun ModernStaffAttendanceCard(
 
             Spacer(Modifier.height(12.dp))
 
-            // Attendance Action Status Selector Pills
+            // Row 1: Primary Attendance Status Selector Pills
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1180,14 +1288,14 @@ fun ModernStaffAttendanceCard(
                     isSelected = status == StaffAttendance.STATUS_PRESENT || status == StaffAttendance.STATUS_OVERTIME,
                     activeColor = EmeraldGreen,
                     onClick = onMarkPresent,
-                    modifier = Modifier.weight(1.1f)
+                    modifier = Modifier.weight(1f)
                 )
                 ExecutiveStatusPill(
                     label = "Half Day",
                     isSelected = status == StaffAttendance.STATUS_HALF_DAY,
                     activeColor = AmberGold,
                     onClick = onMarkHalfDay,
-                    modifier = Modifier.weight(1.1f)
+                    modifier = Modifier.weight(1f)
                 )
                 ExecutiveStatusPill(
                     label = "Absent",
@@ -1196,6 +1304,33 @@ fun ModernStaffAttendanceCard(
                     onClick = onMarkAbsent,
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Row 2: Weekly Off, Holiday & Overtime Pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (onMarkWeeklyOff != null) {
+                    ExecutiveStatusPill(
+                        label = "Weekly Off",
+                        isSelected = status == StaffAttendance.STATUS_WEEKLY_OFF,
+                        activeColor = tealColor,
+                        onClick = onMarkWeeklyOff,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (onMarkHoliday != null) {
+                    ExecutiveStatusPill(
+                        label = "Holiday",
+                        isSelected = status == StaffAttendance.STATUS_HOLIDAY,
+                        activeColor = indigoColor,
+                        onClick = onMarkHoliday,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 ExecutiveStatusPill(
                     label = if ((attendance?.overtimeHours ?: 0.0) > 0.0) "+${attendance?.overtimeHours}h OT" else "+OT",
                     isSelected = (attendance?.overtimeHours ?: 0.0) > 0.0,
@@ -1218,7 +1353,7 @@ private fun ExecutiveStatusPill(
 ) {
     Surface(
         modifier = modifier
-            .height(38.dp)
+            .height(36.dp)
             .clickable { onClick() },
         shape = RoundedCornerShape(10.dp),
         color = if (isSelected) activeColor else activeColor.copy(alpha = 0.08f),
@@ -1237,14 +1372,16 @@ private fun ExecutiveStatusPill(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                 }
                 Text(
                     text = label,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) Color.White else activeColor
+                    color = if (isSelected) Color.White else activeColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

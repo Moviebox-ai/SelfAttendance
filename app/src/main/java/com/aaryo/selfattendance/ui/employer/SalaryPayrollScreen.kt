@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.testTag
 import com.aaryo.selfattendance.data.model.Employee
 import com.aaryo.selfattendance.data.model.StaffSalaryPayout
+import com.aaryo.selfattendance.domain.StaffPayrollCalculator
 import com.aaryo.selfattendance.utils.StaffMonthlyAttendancePdfGenerator
 import com.aaryo.selfattendance.utils.StaffReportGenerator
 import kotlinx.coroutines.launch
@@ -48,6 +49,9 @@ fun SalaryPayrollScreen(
     val employees by viewModel.allEmployees.collectAsState()
     val payouts by viewModel.monthPayouts.collectAsState()
     val businessName by viewModel.businessName.collectAsState()
+    val isBusinessPro by viewModel.isBusinessPro.collectAsState()
+    val isWriteAllowed = remember(isBusinessPro) { viewModel.isWriteAllowed() }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val parsedMonth = remember(selectedMonth) {
         runCatching { YearMonth.parse(selectedMonth) }.getOrDefault(YearMonth.now())
@@ -60,6 +64,23 @@ fun SalaryPayrollScreen(
     var calculatedPayouts by remember { mutableStateOf<Map<Long, StaffSalaryPayout>>(emptyMap()) }
     var isLoading by remember { mutableStateOf(false) }
     var payingPayout by remember { mutableStateOf<Pair<Employee, StaffSalaryPayout>?>(null) }
+    var showBusinessPlansSheet by remember { mutableStateOf(false) }
+
+    if (showBusinessPlansSheet) {
+        BusinessPlansBottomSheet(onDismiss = { showBusinessPlansSheet = false })
+    }
+
+    LaunchedEffect(viewModel.snackBarMessage) {
+        viewModel.snackBarMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(viewModel.showUpgradeSheet) {
+        viewModel.showUpgradeSheet.collect {
+            showBusinessPlansSheet = true
+        }
+    }
 
     // Auto-calculate for all active employees when month changes
     LaunchedEffect(selectedMonth, employees, payouts) {
@@ -87,6 +108,7 @@ fun SalaryPayrollScreen(
     val totalPending = (totalNetPayable - totalPaid).coerceAtLeast(0.0)
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Salary & Payroll", fontWeight = FontWeight.Bold) },
@@ -119,6 +141,13 @@ fun SalaryPayrollScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
+            if (!isWriteAllowed) {
+                TrialExpiredReadOnlyBanner(
+                    onUpgradeClick = { showBusinessPlansSheet = true },
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
+
             // Month Selector Bar
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -296,7 +325,10 @@ fun SalaryPayrollScreen(
                             PayrollEmployeeCard(
                                 employee = emp,
                                 payout = payout,
-                                onPayClick = { payingPayout = Pair(emp, payout) },
+                                onPayClick = {
+                                    if (isWriteAllowed) payingPayout = Pair(emp, payout)
+                                    else showBusinessPlansSheet = true
+                                },
                                 onSharePdf = {
                                     scope.launch {
                                         val attList = viewModel.getEmployeeMonthAttendance(emp.id, selectedMonth)
@@ -325,9 +357,9 @@ fun SalaryPayrollScreen(
 
     // Pay Salary Dialog
     payingPayout?.let { (emp, payout) ->
-        var allowanceAmt by remember { mutableStateOf(if (payout.allowance > 0) payout.allowance.toInt().toString() else if (emp.fixedAllowance > 0) emp.fixedAllowance.toInt().toString() else "0") }
-        var bonusAmt by remember { mutableStateOf(if (payout.bonus > 0) payout.bonus.toInt().toString() else "0") }
-        var otherDeductionAmt by remember { mutableStateOf(if (payout.otherDeductions > 0) payout.otherDeductions.toInt().toString() else if (emp.pfDeduction + emp.esiDeduction > 0) (emp.pfDeduction + emp.esiDeduction).toInt().toString() else "0") }
+        var allowanceAmt by remember(payout) { mutableStateOf(if (payout.allowance > 0) payout.allowance.toInt().toString() else "0") }
+        var bonusAmt by remember(payout) { mutableStateOf(if (payout.bonus > 0) payout.bonus.toInt().toString() else "0") }
+        var otherDeductionAmt by remember(payout) { mutableStateOf(if (payout.otherDeductions > 0) payout.otherDeductions.toInt().toString() else "0") }
         
         // Base Earned without allowances
         val baseEarnedOnly = remember(payout) { (payout.grossSalary - payout.allowance).coerceAtLeast(0.0) }
@@ -335,12 +367,18 @@ fun SalaryPayrollScreen(
         val currentAllowance = allowanceAmt.toDoubleOrNull() ?: 0.0
         val currentBonus = bonusAmt.toDoubleOrNull() ?: 0.0
         val currentDeductions = otherDeductionAmt.toDoubleOrNull() ?: 0.0
-        val dynamicGross = baseEarnedOnly + currentAllowance
-        val dynamicNet = (dynamicGross + currentBonus - payout.totalAdvancesDeducted - currentDeductions).coerceAtLeast(0.0)
+        val previewPayout = StaffPayrollCalculator.applyAdjustments(
+            payout = payout,
+            employee = emp,
+            allowance = currentAllowance,
+            bonus = currentBonus,
+            otherDeductions = currentDeductions
+        )
+        val dynamicNet = previewPayout.netPayable
         
-        var payAmount by remember { mutableStateOf(if (payout.paidAmount > 0) payout.paidAmount.toInt().toString() else payout.netPayable.toInt().toString()) }
-        var paymentMode by remember { mutableStateOf(payout.paymentMode) }
-        var notes by remember { mutableStateOf(payout.notes) }
+        var payAmount by remember(payout) { mutableStateOf(if (payout.paidAmount > 0) payout.paidAmount.toInt().toString() else payout.netPayable.toInt().toString()) }
+        var paymentMode by remember(payout) { mutableStateOf(payout.paymentMode) }
+        var notes by remember(payout) { mutableStateOf(payout.notes) }
 
         AlertDialog(
             onDismissRequest = { payingPayout = null },
@@ -434,14 +472,12 @@ fun SalaryPayrollScreen(
                     val allw = allowanceAmt.toDoubleOrNull() ?: 0.0
                     val bns = bonusAmt.toDoubleOrNull() ?: 0.0
                     val ded = otherDeductionAmt.toDoubleOrNull() ?: 0.0
-                    val newGross = baseEarnedOnly + allw
-                    val newNet = (newGross + bns - payout.totalAdvancesDeducted - ded).coerceAtLeast(0.0)
-                    val updatedPayout = payout.copy(
-                        grossSalary = Math.round(newGross * 100.0) / 100.0,
+                    val updatedPayout = StaffPayrollCalculator.applyAdjustments(
+                        payout = payout,
+                        employee = emp,
                         allowance = allw,
                         bonus = bns,
-                        otherDeductions = ded,
-                        netPayable = Math.round(newNet * 100.0) / 100.0
+                        otherDeductions = ded
                     )
                     viewModel.recordSalaryPayment(updatedPayout, amt, paymentMode, notes) {
                         payingPayout = null
@@ -516,8 +552,9 @@ fun PayrollEmployeeCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    val woSegment = if (payout.totalWeeklyOffDays > 0) ", ${payout.totalWeeklyOffDays.toInt()}WO" else ""
                     Text(
-                        text = "${employee.designation} • ${payout.totalPresentDays.toInt()}P, ${payout.totalHalfDays.toInt()}HD, ${payout.totalAbsentDays.toInt()}A" + (if (payout.totalOvertimeHours > 0) " • ${payout.totalOvertimeHours}h OT" else ""),
+                        text = "${employee.designation} • ${payout.totalPresentDays.toInt()}P, ${payout.totalHalfDays.toInt()}HD, ${payout.totalAbsentDays.toInt()}A$woSegment" + (if (payout.totalOvertimeHours > 0) " • ${payout.totalOvertimeHours}h OT" else ""),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

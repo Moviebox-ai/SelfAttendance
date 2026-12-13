@@ -83,6 +83,9 @@ interface StaffDao {
     @Query("SELECT * FROM staff_attendance WHERE employeeId = :employeeId")
     suspend fun getAttendanceForEmployeeOnce(employeeId: Long): List<StaffAttendance>
 
+    @Query("SELECT * FROM staff_attendance WHERE date LIKE :monthPrefix || '%'")
+    suspend fun getAllAttendanceForMonthOnce(monthPrefix: String): List<StaffAttendance>
+
     // ───────────────── Staff Advances CRUD ─────────────────
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -99,6 +102,9 @@ interface StaffDao {
 
     @Query("SELECT * FROM staff_advances WHERE employeeId = :employeeId AND isDeducted = 0 ORDER BY date ASC")
     suspend fun getPendingAdvancesForEmployee(employeeId: Long): List<StaffAdvance>
+
+    @Query("SELECT * FROM staff_advances WHERE employeeId = :employeeId AND isDeducted = 0 AND date <= :monthEndDate ORDER BY date ASC")
+    suspend fun getPendingAdvancesForEmployeeUpTo(employeeId: Long, monthEndDate: String): List<StaffAdvance>
 
     @Query("SELECT * FROM staff_advances ORDER BY date DESC, id DESC")
     fun getAllAdvances(): Flow<List<StaffAdvance>>

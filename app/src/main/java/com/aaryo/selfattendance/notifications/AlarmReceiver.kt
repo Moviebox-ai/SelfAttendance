@@ -5,8 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.aaryo.selfattendance.data.local.PreferencesManager
-import java.text.SimpleDateFormat
-import java.util.*
+import java.time.LocalDate
 
 /**
  * AlarmReceiver — handles exact time notification triggers from AlarmManager.
@@ -40,7 +39,7 @@ class AlarmReceiver : BroadcastReceiver() {
         Log.d(TAG, "Alarm triggered for slot: $slot ($hour:$minute)")
 
         // 2. Check if attendance already marked today
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val today = LocalDate.now().toString()
         val attendanceMarked = prefs.lastMarkedDate == today
 
         if (!attendanceMarked) {

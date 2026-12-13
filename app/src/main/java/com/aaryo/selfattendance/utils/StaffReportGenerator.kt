@@ -131,10 +131,11 @@ object StaffReportGenerator {
             canvas.drawRoundRect(25f, yPos, 570f, yPos + 55f, 6f, 6f, borderPaint)
 
             val attY1 = yPos + 22f
-            canvas.drawText("Full Present: ${payout.totalPresentDays.toInt()} Days", 40f, attY1, normalPaint)
-            canvas.drawText("Half Days: ${payout.totalHalfDays.toInt()} Days", 180f, attY1, normalPaint)
-            canvas.drawText("Absent: ${payout.totalAbsentDays.toInt()} Days", 310f, attY1, normalPaint)
-            canvas.drawText("Paid Leaves: ${payout.totalPaidLeaveDays.toInt()} Days", 430f, attY1, normalPaint)
+            canvas.drawText("Present: ${payout.totalPresentDays.toInt()}d", 40f, attY1, normalPaint)
+            canvas.drawText("Half: ${payout.totalHalfDays.toInt()}d", 135f, attY1, normalPaint)
+            canvas.drawText("Absent: ${payout.totalAbsentDays.toInt()}d", 220f, attY1, normalPaint)
+            canvas.drawText("Weekly Off/Hol: ${payout.totalWeeklyOffDays.toInt()}d", 315f, attY1, normalPaint)
+            canvas.drawText("Paid Leave: ${payout.totalPaidLeaveDays.toInt()}d", 460f, attY1, normalPaint)
 
             val attY2 = yPos + 42f
             canvas.drawText("Overtime Worked: ${payout.totalOvertimeHours} Hours", 40f, attY2, boldPaint)
@@ -458,7 +459,7 @@ object StaffReportGenerator {
             csvBuilder.append("Generated on:,\"${LocalDate.now()}\"\n\n")
 
             // Headers
-            csvBuilder.append("Employee ID,Employee Name,Phone,Designation,Shift,Shift Timings,Wage Type,Base Salary (₹),Present Days,Half Days,Absent Days,Paid Leaves,Overtime (Hrs),Overtime Pay (₹),Fixed Allowance (₹),Performance Bonus (₹),Advance Deductions (₹),Statutory/Other Deductions (₹),Gross Earnings (₹),Net Payable (₹),Paid Amount (₹),Payment Mode,Payment Status\n")
+            csvBuilder.append("Employee ID,Employee Name,Phone,Designation,Shift,Shift Timings,Wage Type,Base Salary (₹),Present Days,Half Days,Absent Days,Weekly Off / Holidays,Paid Leaves,Overtime (Hrs),Overtime Pay (₹),Fixed Allowance (₹),Performance Bonus (₹),Advance Deductions (₹),Statutory/Other Deductions (₹),Gross Earnings (₹),Net Payable (₹),Paid Amount (₹),Payment Mode,Payment Status\n")
 
             var totalGross = 0.0
             var totalOtHours = 0.0
@@ -503,6 +504,7 @@ object StaffReportGenerator {
                 csvBuilder.append("${p?.totalPresentDays ?: 0.0},")
                 csvBuilder.append("${p?.totalHalfDays ?: 0.0},")
                 csvBuilder.append("${p?.totalAbsentDays ?: 0.0},")
+                csvBuilder.append("${p?.totalWeeklyOffDays ?: 0.0},")
                 csvBuilder.append("${p?.totalPaidLeaveDays ?: 0.0},")
                 csvBuilder.append("${otHrs},")
                 csvBuilder.append("${otPay},")
@@ -518,7 +520,7 @@ object StaffReportGenerator {
             }
 
             // Totals Row
-            csvBuilder.append("\nTOTALS,,,,,,,,,,,,${totalOtHours},${totalOtPay},${totalAllowance},${totalBonus},${totalAdvances},${totalDeductions},${totalGross},${totalNet},${totalPaid},,\n")
+            csvBuilder.append("\nTOTALS,,,,,,,,,,,,,${totalOtHours},${totalOtPay},${totalAllowance},${totalBonus},${totalAdvances},${totalDeductions},${totalGross},${totalNet},${totalPaid},,\n")
 
             val docsDir = getStorageDir(context)
             val safeMonth = monthYear.replace(Regex("[^a-zA-Z0-9_-]"), "_")

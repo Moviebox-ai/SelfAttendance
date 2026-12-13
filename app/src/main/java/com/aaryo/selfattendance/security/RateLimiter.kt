@@ -159,10 +159,10 @@ object RateLimiter {
             label = "payroll/advance entry"
         ),
         EMPLOYER_BULK_WRITE(
-            maxRequests = 30,
+            maxRequests = 60,
             windowMs = 60_000L,
-            minIntervalMs = 500L,
-            lockoutDurationMs = 15_000L,
+            minIntervalMs = 0L,
+            lockoutDurationMs = 10_000L,
             persist = false,
             label = "staff operations"
         )

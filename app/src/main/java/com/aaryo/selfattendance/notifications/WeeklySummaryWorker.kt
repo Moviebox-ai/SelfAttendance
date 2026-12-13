@@ -1,30 +1,40 @@
 package com.aaryo.selfattendance.notifications
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
-import androidx.work.*
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import com.aaryo.selfattendance.data.repository.AttendanceRepository
 import com.aaryo.selfattendance.data.repository.AuthRepository
 import com.google.firebase.crashlytics.FirebaseCrashlytics
-import kotlinx.coroutines.runBlocking
-import java.util.Calendar
+import kotlinx.coroutines.CancellationException
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.TimeUnit
 
 /**
  * WeeklySummaryWorker — fires every Monday morning at 9 AM.
- * Shows last week's attendance summary as a notification.
+ * Uses CoroutineWorker (non-blocking suspend doWork) and java.time LocalDate
+ * to compute last week's attendance summary safely.
  */
 class WeeklySummaryWorker(
-    context: android.content.Context,
+    context: Context,
     params: WorkerParameters
-) : Worker(context, params) {
+) : CoroutineWorker(context, params) {
 
     companion object {
         const val WORK_NAME = "weeklySummaryWork"
 
-        fun schedule(context: android.content.Context) {
+        fun schedule(context: Context) {
             val delay = calculateDelayToNextMonday()
             val request = PeriodicWorkRequestBuilder<WeeklySummaryWorker>(7, TimeUnit.DAYS)
                 .setInitialDelay(delay, TimeUnit.MILLISECONDS)
@@ -37,24 +47,26 @@ class WeeklySummaryWorker(
             )
         }
 
-        fun cancel(context: android.content.Context) {
+        fun cancel(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
         }
 
         private fun calculateDelayToNextMonday(): Long {
-            val now = Calendar.getInstance()
-            val target = Calendar.getInstance().apply {
-                set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-                set(Calendar.HOUR_OF_DAY, 9)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                if (before(now)) add(Calendar.WEEK_OF_YEAR, 1)
+            val now = LocalDateTime.now()
+            var target = now
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY))
+                .withHour(9)
+                .withMinute(0)
+                .withSecond(0)
+                .withNano(0)
+            if (!target.isAfter(now)) {
+                target = target.plusWeeks(1)
             }
-            return target.timeInMillis - now.timeInMillis
+            return Duration.between(now, target).toMillis().coerceAtLeast(0L)
         }
     }
 
-    override fun doWork(): Result {
+    override suspend fun doWork(): Result {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(
                     applicationContext, Manifest.permission.POST_NOTIFICATIONS
@@ -63,24 +75,18 @@ class WeeklySummaryWorker(
         }
 
         try {
-            val uid = runBlocking { AuthRepository().currentUser()?.uid } ?: return Result.success()
-            val allRecords = runBlocking { AttendanceRepository().getAllAttendance(uid) }
+            val uid = AuthRepository().currentUser()?.uid ?: return Result.success()
+            val allRecords = AttendanceRepository().getAllAttendance(uid)
 
-            // Get last week's records
-            val cal = Calendar.getInstance()
-            cal.add(Calendar.WEEK_OF_YEAR, -1)
-            val weekYear = cal.get(Calendar.YEAR)
-            val weekNum  = cal.get(Calendar.WEEK_OF_YEAR)
+            // Last week's Monday..Sunday range (ISO week, thread-safe java.time)
+            val today = LocalDate.now()
+            val thisWeekMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            val lastWeekStart = thisWeekMonday.minusWeeks(1)
+            val lastWeekEnd = thisWeekMonday.minusDays(1)
 
             val lastWeekRecords = allRecords.filter { record ->
-                try {
-                    val d = java.time.LocalDate.parse(record.date)
-                    val rc = Calendar.getInstance().apply {
-                        set(d.year, d.monthValue - 1, d.dayOfMonth)
-                    }
-                    rc.get(Calendar.YEAR) == weekYear &&
-                    rc.get(Calendar.WEEK_OF_YEAR) == weekNum
-                } catch (_: Exception) { false }
+                val d = runCatching { LocalDate.parse(record.date) }.getOrNull() ?: return@filter false
+                !d.isBefore(lastWeekStart) && !d.isAfter(lastWeekEnd)
             }
 
             if (lastWeekRecords.isEmpty()) return Result.success()
@@ -105,6 +111,8 @@ class WeeklySummaryWorker(
             AppNotificationManager.showAttendanceReminderWithMessage(
                 applicationContext, title, body
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             FirebaseCrashlytics.getInstance().recordException(e)
         }

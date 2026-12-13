@@ -3,8 +3,8 @@ package com.aaryo.selfattendance.notifications
 import android.content.Context
 import androidx.work.*
 import com.aaryo.selfattendance.data.local.PreferencesManager
-import java.text.SimpleDateFormat
-import java.util.*
+import java.time.LocalDate
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 /**
@@ -66,9 +66,7 @@ class StreakAtRiskWorker(
     override fun doWork(): Result {
         return try {
             val prefs = PreferencesManager(applicationContext)
-            // devices — date string never matches prefs.lastMarkedDate, so the "Streak at Risk"
-            // notification fires at 8 PM even when attendance was already marked.
-            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val today = LocalDate.now().toString()
 
             // Skip if attendance already marked
             if (prefs.lastMarkedDate == today) return Result.success()

@@ -630,9 +630,17 @@ service cloud.firestore {
           && data.trialStartTime is timestamp;
     }
 
-    match /businessTrials/{emailKey} {
+    match /businessTrials/{docId} {
 
-      allow read: if isActiveUser();
+      // Owner-only read: prevents any authenticated user from enumerating
+      // or reading other users' emails/device fingerprints/trial dates.
+      // Cross-account & reinstall anti-reset (dev_{fp} / email_{hash}) is
+      // enforced server-side by the verifyUserTrial Cloud Function (Admin SDK).
+      allow get: if isAdmin()
+          || (isActiveUser()
+              && (docId == currentUid()
+                  || (resource != null && resource.data.uid == currentUid())));
+      allow list: if isAdmin();
 
       // Only allowed while the document does NOT already exist — Firestore
       // evaluates a write against `create` in that case and `update`
@@ -757,6 +765,7 @@ service cloud.firestore {
           && (!('shiftStartTime' in data)      || (data.shiftStartTime is string && data.shiftStartTime.size() <= 20))
           && (!('shiftEndTime' in data)        || (data.shiftEndTime is string && data.shiftEndTime.size() <= 20))
           && (!('standardShiftHours' in data)  || (data.standardShiftHours is number && data.standardShiftHours >= 0 && data.standardShiftHours <= 24))
+          && (!('weeklyOffDay' in data)        || (data.weeklyOffDay is string && data.weeklyOffDay.size() <= 20))
           && (!('fixedAllowance' in data)      || (data.fixedAllowance is number && data.fixedAllowance >= 0))
           && (!('pfDeduction' in data)         || (data.pfDeduction is number && data.pfDeduction >= 0))
           && (!('esiDeduction' in data)        || (data.esiDeduction is number && data.esiDeduction >= 0))
@@ -803,14 +812,18 @@ service cloud.firestore {
           && (!('totalPresentDays' in data)      || (data.totalPresentDays is number && data.totalPresentDays >= 0))
           && (!('totalHalfDays' in data)         || (data.totalHalfDays is number && data.totalHalfDays >= 0))
           && (!('totalAbsentDays' in data)       || (data.totalAbsentDays is number && data.totalAbsentDays >= 0))
+          && (!('totalWeeklyOffDays' in data)    || (data.totalWeeklyOffDays is number && data.totalWeeklyOffDays >= 0))
           && (!('totalPaidLeaveDays' in data)    || (data.totalPaidLeaveDays is number && data.totalPaidLeaveDays >= 0))
           && (!('totalOvertimeHours' in data)    || (data.totalOvertimeHours is number && data.totalOvertimeHours >= 0))
           && (!('totalOvertimePay' in data)      || (data.totalOvertimePay is number && data.totalOvertimePay >= 0))
           && (!('allowance' in data)             || (data.allowance is number && data.allowance >= 0))
+          && (!('isAllowanceOverridden' in data) || data.isAllowanceOverridden is bool)
           && (!('grossSalary' in data)           || (data.grossSalary is number && data.grossSalary >= 0))
           && (!('totalAdvancesDeducted' in data) || (data.totalAdvancesDeducted is number && data.totalAdvancesDeducted >= 0))
           && (!('bonus' in data)                 || (data.bonus is number && data.bonus >= 0))
+          && (!('isBonusOverridden' in data)     || data.isBonusOverridden is bool)
           && (!('otherDeductions' in data)       || (data.otherDeductions is number && data.otherDeductions >= 0))
+          && (!('isOtherDeductionsOverridden' in data) || data.isOtherDeductionsOverridden is bool)
           && (!('netPayable' in data)            || (data.netPayable is number && data.netPayable >= 0))
           && (!('paidAmount' in data)            || (data.paidAmount is number && data.paidAmount >= 0))
           && (!('paymentStatus' in data)         || (data.paymentStatus is string && data.paymentStatus.size() <= 30))
@@ -849,6 +862,33 @@ service cloud.firestore {
         allow create, update: if (isActiveOwner(uid) || isAdmin()) && isValidStaffPayout();
         allow delete:         if isActiveOwner(uid) || isAdmin();
       }
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //  REFERRAL LEADERBOARD
+    //  referral_leaderboard/{uid} -> public leaderboard stats (owner writes)
+    // ══════════════════════════════════════════════════════════════
+
+    function isValidReferralLeaderboard(docId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+            'uid', 'name', 'uniqueId', 'referralCount', 'coinsEarned', 'updatedAt'
+          ])
+          && data.keys().hasAll([
+            'uid', 'name', 'uniqueId', 'referralCount', 'coinsEarned', 'updatedAt'
+          ])
+          && data.uid is string && data.uid == docId
+          && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+          && data.uniqueId is string && data.uniqueId.matches('^AX-[0-9A-Za-z]{1,10}$')
+          && data.referralCount is int && data.referralCount >= 0
+          && data.coinsEarned is number && data.coinsEarned >= 0
+          && data.updatedAt is number && data.updatedAt >= 0;
+    }
+
+    match /referral_leaderboard/{docId} {
+      allow read:           if isActiveUser();
+      allow create, update: if isActiveOwner(docId) && isValidReferralLeaderboard(docId);
+      allow delete:         if isAdmin();
     }
 
     // ══════════════════════════════════════════════════════════════

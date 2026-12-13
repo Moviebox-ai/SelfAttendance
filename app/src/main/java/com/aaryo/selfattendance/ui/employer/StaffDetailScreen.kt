@@ -51,6 +51,9 @@ fun StaffDetailScreen(
     val employee = allEmployees.find { it.id == employeeId }
     val selectedMonth by viewModel.selectedMonth.collectAsState()
     val businessName by viewModel.businessName.collectAsState()
+    val isBusinessPro by viewModel.isBusinessPro.collectAsState()
+    val isWriteAllowed = remember(isBusinessPro) { viewModel.isWriteAllowed() }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val advances by viewModel.allAdvances.collectAsState()
     val employeeAdvances = remember(advances, employeeId) {
@@ -60,6 +63,23 @@ fun StaffDetailScreen(
     var calculatedPayout by remember { mutableStateOf<StaffSalaryPayout?>(null) }
     var showEditStaffDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showBusinessPlansSheet by remember { mutableStateOf(false) }
+
+    if (showBusinessPlansSheet) {
+        BusinessPlansBottomSheet(onDismiss = { showBusinessPlansSheet = false })
+    }
+
+    LaunchedEffect(viewModel.snackBarMessage) {
+        viewModel.snackBarMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(viewModel.showUpgradeSheet) {
+        viewModel.showUpgradeSheet.collect {
+            showBusinessPlansSheet = true
+        }
+    }
 
     LaunchedEffect(employeeId, selectedMonth, advances) {
         if (employee != null) {
@@ -88,6 +108,7 @@ fun StaffDetailScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(employee.name, fontWeight = FontWeight.Bold) },
@@ -97,10 +118,16 @@ fun StaffDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showEditStaffDialog = true }) {
+                    IconButton(onClick = {
+                        if (isWriteAllowed) showEditStaffDialog = true
+                        else showBusinessPlansSheet = true
+                    }) {
                         Icon(Icons.Default.Edit, contentDescription = "Edit Profile")
                     }
-                    IconButton(onClick = { showDeleteConfirm = true }) {
+                    IconButton(onClick = {
+                        if (isWriteAllowed) showDeleteConfirm = true
+                        else showBusinessPlansSheet = true
+                    }) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete Staff", tint = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -114,6 +141,14 @@ fun StaffDetailScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            if (!isWriteAllowed) {
+                item {
+                    TrialExpiredReadOnlyBanner(
+                        onUpgradeClick = { showBusinessPlansSheet = true }
+                    )
+                }
+            }
+
             // Profile Header Card
             item {
                 Card(
@@ -207,6 +242,16 @@ fun StaffDetailScreen(
                                 Text("Shift Duration", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text("${employee.standardShiftHours} hrs / day", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             }
+                            Column {
+                                Text("Weekly Off", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = if (employee.weeklyOffDay == Employee.WEEKLY_OFF_NONE) "None"
+                                    else employee.weeklyOffDay.take(3).lowercase().replaceFirstChar { it.uppercase() },
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF0D9488)
+                                )
+                            }
                         }
 
                         if (employee.fixedAllowance > 0 || employee.pfDeduction > 0 || employee.esiDeduction > 0) {
@@ -289,10 +334,13 @@ fun StaffDetailScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Present: ${payout.totalPresentDays.toInt()} days", fontSize = 12.sp)
-                                Text("Half: ${payout.totalHalfDays.toInt()} days", fontSize = 12.sp)
-                                Text("Absent: ${payout.totalAbsentDays.toInt()} days", fontSize = 12.sp)
-                                Text("OT: ${payout.totalOvertimeHours} hrs", fontSize = 12.sp)
+                                Text("Present: ${payout.totalPresentDays.toInt()}d", fontSize = 12.sp)
+                                Text("Half: ${payout.totalHalfDays.toInt()}d", fontSize = 12.sp)
+                                Text("Absent: ${payout.totalAbsentDays.toInt()}d", fontSize = 12.sp)
+                                if (payout.totalWeeklyOffDays > 0) {
+                                    Text("Off/Hol: ${payout.totalWeeklyOffDays.toInt()}d", fontSize = 12.sp, color = Color(0xFF0D9488))
+                                }
+                                Text("OT: ${payout.totalOvertimeHours}h", fontSize = 12.sp)
                             }
 
                             Spacer(Modifier.height(8.dp))
@@ -429,9 +477,10 @@ fun StaffDetailScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.deleteEmployee(employee.id)
                         showDeleteConfirm = false
-                        navController.navigateUp()
+                        viewModel.deleteEmployee(employee.id) {
+                            navController.navigateUp()
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {

@@ -70,6 +70,10 @@ exports.verifyUserTrial = onCall(
 
     const uid = request.auth.uid;
     const email = request.auth.token.email || null;
+    const rawDeviceFp = typeof request.data?.deviceFingerprint === "string"
+      ? request.data.deviceFingerprint.trim()
+      : "";
+    const deviceFingerprint = /^[a-fA-F0-9]{16,128}$/.test(rawDeviceFp) ? rawDeviceFp : null;
     const nowServerTimeMs = Date.now();
 
     // 2. Enforce server-side per-UID rate limit
@@ -78,93 +82,89 @@ exports.verifyUserTrial = onCall(
     console.log(`[verifyUserTrial] Checking trial for UID: ${uid}`);
 
     try {
-      const trialDocRef = db.collection(TRIAL_COLLECTION).document(uid);
-      const userDocRef = db.collection(USERS_COLLECTION).document(uid);
+      const trialDocRef = db.collection(TRIAL_COLLECTION).doc(uid);
+      const userDocRef = db.collection(USERS_COLLECTION).doc(uid);
+      const devDocRef = deviceFingerprint
+        ? db.collection(TRIAL_COLLECTION).doc(`dev_${deviceFingerprint}`)
+        : null;
+      const emailDocRef = email
+        ? db.collection(TRIAL_COLLECTION).doc(`email_${hashEmail(email)}`)
+        : null;
 
-      // Check existing trial records in parallel
-      const [trialSnap, userSnap] = await Promise.all([
+      // Check all anchors in parallel (Admin SDK bypasses owner-only client rules safely)
+      const [trialSnap, userSnap, devSnap, emailSnap] = await Promise.all([
         trialDocRef.get(),
         userDocRef.get(),
+        devDocRef ? devDocRef.get() : Promise.resolve(null),
+        emailDocRef ? emailDocRef.get() : Promise.resolve(null),
       ]);
 
-      let trialStartTimeMs = null;
-      let existingRecordFound = false;
+      const MIN_VALID_TS = 1577836800000; // 2020-01-01
+      const candidates = [];
 
-      // Check 1: Dedicated businessTrials collection by UID
-      if (trialSnap.exists) {
-        const data = trialSnap.data();
-        if (data.trialStartTime) {
-          trialStartTimeMs = convertToMillis(data.trialStartTime);
-          existingRecordFound = true;
-          console.log(`[verifyUserTrial] Found trial in businessTrials/${uid}: ${trialStartTimeMs}`);
-        }
+      if (trialSnap && trialSnap.exists) {
+        const ts = convertToMillis(trialSnap.data().trialStartTime);
+        if (ts && ts > MIN_VALID_TS) candidates.push(ts);
+      }
+      if (userSnap && userSnap.exists) {
+        const ts = convertToMillis(userSnap.data().businessTrialStartTime);
+        if (ts && ts > MIN_VALID_TS) candidates.push(ts);
+      }
+      if (devSnap && devSnap.exists) {
+        const ts = convertToMillis(devSnap.data().trialStartTime);
+        if (ts && ts > MIN_VALID_TS) candidates.push(ts);
+      }
+      if (emailSnap && emailSnap.exists) {
+        const ts = convertToMillis(emailSnap.data().trialStartTime);
+        if (ts && ts > MIN_VALID_TS) candidates.push(ts);
       }
 
-      // Check 2: User profile document
-      if (!trialStartTimeMs && userSnap.exists) {
-        const userData = userSnap.data();
-        if (userData.businessTrialStartTime) {
-          trialStartTimeMs = convertToMillis(userData.businessTrialStartTime);
-          existingRecordFound = true;
-          console.log(`[verifyUserTrial] Found trial in users/${uid}: ${trialStartTimeMs}`);
-        }
+      const existingRecordFound = candidates.length > 0;
+      const trialStartTimeMs = existingRecordFound ? Math.min(...candidates) : nowServerTimeMs;
+      const anchorTimestamp = Timestamp.fromMillis(trialStartTimeMs);
+
+      const batch = db.batch();
+      let hasBatchWrites = false;
+
+      const buildAnchorPayload = (includeEmail) => ({
+        uid: uid,
+        email: includeEmail ? (email || "") : "",
+        trialStartTime: anchorTimestamp,
+        createdAt: anchorTimestamp,
+        trialDurationDays: TRIAL_DURATION_DAYS,
+        status: (nowServerTimeMs - trialStartTimeMs) < TRIAL_DURATION_MS ? "active" : "expired",
+        verifiedBy: "firebase_cloud_function",
+        lastVerifiedAt: Timestamp.fromMillis(nowServerTimeMs),
+      });
+
+      // Create any missing anchor so future installs/account switches enforce the earliest start time
+      if (!trialSnap || !trialSnap.exists) {
+        batch.set(trialDocRef, buildAnchorPayload(true), { merge: true });
+        hasBatchWrites = true;
+      }
+      if (devDocRef && (!devSnap || !devSnap.exists)) {
+        batch.set(devDocRef, buildAnchorPayload(false), { merge: true });
+        hasBatchWrites = true;
+      }
+      if (emailDocRef && (!emailSnap || !emailSnap.exists)) {
+        batch.set(emailDocRef, buildAnchorPayload(true), { merge: true });
+        hasBatchWrites = true;
+      }
+      if (userSnap && userSnap.exists && !userSnap.data().businessTrialStartTime) {
+        batch.set(
+          userDocRef,
+          {
+            businessTrialStartTime: anchorTimestamp,
+            lastTrialCheckAt: Timestamp.fromMillis(nowServerTimeMs),
+          },
+          { merge: true }
+        );
+        hasBatchWrites = true;
       }
 
-      // Check 3: If no record found by UID, check if there is an email-based record (anti-account recycling)
-      if (!trialStartTimeMs && email) {
-        const emailHash = hashEmail(email);
-        const emailDocRef = db.collection(TRIAL_COLLECTION).document(`email_${emailHash}`);
-        const emailSnap = await emailDocRef.get();
-        if (emailSnap.exists) {
-          const emailData = emailSnap.data();
-          if (emailData.trialStartTime) {
-            trialStartTimeMs = convertToMillis(emailData.trialStartTime);
-            existingRecordFound = true;
-            console.log(`[verifyUserTrial] Found trial in email anchor: ${trialStartTimeMs}`);
-          }
-        }
-      }
-
-      // If this is the user's very first time accessing Business Mode:
-      if (!trialStartTimeMs || trialStartTimeMs <= 0) {
-        trialStartTimeMs = nowServerTimeMs;
-        const initialTimestamp = Timestamp.fromMillis(trialStartTimeMs);
-
-        const newTrialData = {
-          uid: uid,
-          email: email,
-          trialStartTime: initialTimestamp,
-          createdAt: initialTimestamp,
-          trialDurationDays: TRIAL_DURATION_DAYS,
-          status: "active",
-          verifiedBy: "firebase_cloud_function",
-          lastVerifiedAt: initialTimestamp,
-        };
-
-        const batch = db.batch();
-        batch.set(trialDocRef, newTrialData, { merge: true });
-
-        // Also write email anchor to prevent multiple accounts using the same email
-        if (email) {
-          const emailHash = hashEmail(email);
-          const emailDocRef = db.collection(TRIAL_COLLECTION).document(`email_${emailHash}`);
-          batch.set(emailDocRef, newTrialData, { merge: true });
-        }
-
-        // Mirror on user's profile if user document exists
-        if (userSnap.exists) {
-          batch.set(
-            userDocRef,
-            {
-              businessTrialStartTime: initialTimestamp,
-              lastTrialCheckAt: initialTimestamp,
-            },
-            { merge: true }
-          );
-        }
-
+      if (hasBatchWrites) {
         await batch.commit();
-        console.log(`[verifyUserTrial] Created new authoritative trial record for UID: ${uid} starting at ${trialStartTimeMs}`);
+        console.log(`[verifyUserTrial] Anchored trial for UID: ${uid} starting at ${trialStartTimeMs}`);
       } else {
         // Throttle lastVerifiedAt writes to at most once per minute per UID
         const lastVerifiedMs = trialSnap.exists

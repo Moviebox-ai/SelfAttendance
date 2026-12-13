@@ -7,8 +7,8 @@ import androidx.core.content.ContextCompat
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.aaryo.selfattendance.data.local.PreferencesManager
-import java.text.SimpleDateFormat
-import java.util.*
+import java.time.LocalDate
+import java.time.LocalTime
 
 /**
  * HourlyReminderWorker — fires every 1–2 hours.
@@ -57,13 +57,11 @@ class HourlyReminderWorker(
             // Respect user preference — skip all notifications if hourly reminders are disabled
             if (!prefs.isHourlyReminderEnabled) return Result.success()
 
-            // devices, causing date strings to never match prefs.lastMarkedDate (always Locale.US).
-            // Result: reminders kept firing even after attendance was already marked.
-            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            val today = LocalDate.now().toString()
             val attendanceMarked = prefs.lastMarkedDate == today
 
             // Pick rotating message index based on current hour
-            val hourIndex = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val hourIndex = LocalTime.now().hour
 
             // Show "Mark Attendance" notification (→ Dashboard) if not marked today
             if (!attendanceMarked) {

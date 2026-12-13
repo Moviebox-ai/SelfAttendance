@@ -4,6 +4,10 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aaryo.selfattendance.billing.BillingManager
+import com.aaryo.selfattendance.billing.BusinessAccess
+import com.aaryo.selfattendance.billing.BusinessAccessExpiredException
+import com.aaryo.selfattendance.billing.BusinessTrialManager
 import com.aaryo.selfattendance.data.local.PreferencesManager
 import com.aaryo.selfattendance.data.model.Employee
 import com.aaryo.selfattendance.data.model.StaffAdvance
@@ -12,6 +16,7 @@ import com.aaryo.selfattendance.data.model.StaffSalaryPayout
 import com.aaryo.selfattendance.data.repository.StaffBackupRepository
 import com.aaryo.selfattendance.data.repository.StaffCloudSync
 import com.aaryo.selfattendance.data.repository.StaffRepository
+import com.aaryo.selfattendance.domain.StaffPayrollCalculator
 import com.aaryo.selfattendance.security.RateLimiter
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
@@ -32,10 +37,14 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         // Shared across all screen-scoped EmployerViewModel instances so auto-restore/first-backup
         // never races when multiple Business Mode screens instantiate their own ViewModel.
         private val syncMutex = Mutex()
+        private const val TRIAL_EXPIRED_MSG =
+            "Business trial expire ho chuka hai. Naya data add/update karne ke liye Business Pro plan activate karein."
     }
 
     private val repository = StaffRepository(application)
     private val backupRepository = StaffBackupRepository(application)
+    val trialManager = BusinessTrialManager(application)
+    val billingManager = BillingManager.getInstance(application)
     val prefs = PreferencesManager(application)
 
     private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -68,6 +77,8 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
     private val _businessCurrency = MutableStateFlow(prefs.businessCurrency)
     val businessCurrency: StateFlow<String> = _businessCurrency
 
+    val isBusinessPro: StateFlow<Boolean> = billingManager.isBusinessPro
+
     val activeEmployees: StateFlow<List<Employee>> = repository.getAllActiveEmployees()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -91,6 +102,9 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
     private val _snackBarMessage = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackBarMessage: SharedFlow<String> = _snackBarMessage
 
+    private val _showUpgradeSheet = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val showUpgradeSheet: SharedFlow<Unit> = _showUpgradeSheet.asSharedFlow()
+
     private val _isBackingUp = MutableStateFlow(false)
     val isBackingUp: StateFlow<Boolean> = _isBackingUp.asStateFlow()
 
@@ -101,7 +115,32 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         autoRestoreOrFirstBackup()
     }
 
-    // ───────────────── Cloud Backup & Restore ─────────────────
+    // ───────────────── Access Control (FIX 1) ─────────────────
+
+    fun isWriteAllowed(): Boolean = BusinessAccess.isAllowed(trialManager, billingManager)
+
+    fun requestUpgradePrompt() {
+        _showUpgradeSheet.tryEmit(Unit)
+    }
+
+    private suspend fun ensureWriteAccess(): Boolean {
+        if (isWriteAllowed()) return true
+        _showUpgradeSheet.tryEmit(Unit)
+        _snackBarMessage.emit(TRIAL_EXPIRED_MSG)
+        return false
+    }
+
+    private suspend fun handleWriteException(e: Exception, fallbackPrefix: String) {
+        if (e is CancellationException) throw e
+        if (e is BusinessAccessExpiredException) {
+            _showUpgradeSheet.tryEmit(Unit)
+            _snackBarMessage.emit(e.message ?: TRIAL_EXPIRED_MSG)
+        } else {
+            _snackBarMessage.emit("$fallbackPrefix: ${e.message}")
+        }
+    }
+
+    // ───────────────── Cloud Backup & Restore (ALWAYS UNLOCKED) ─────────────────
 
     private fun refreshBusinessProfileFromPrefs() {
         _businessName.value = prefs.businessName
@@ -258,6 +297,10 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateBusinessName(name: String) {
+        if (!isWriteAllowed()) {
+            viewModelScope.launch { ensureWriteAccess() }
+            return
+        }
         prefs.businessName = name
         _businessName.value = name
         StaffCloudSync.syncBusinessProfile(prefs)
@@ -272,6 +315,10 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         gstin: String,
         currency: String = "₹"
     ) {
+        if (!isWriteAllowed()) {
+            viewModelScope.launch { ensureWriteAccess() }
+            return
+        }
         val trimmedName = name.trim().ifBlank { "My Business" }
         val trimmedOwner = owner.trim()
         val trimmedPhone = phone.trim()
@@ -304,6 +351,7 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
 
     fun saveEmployee(employee: Employee, onComplete: (() -> Unit)? = null) {
         viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
             val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BULK_WRITE)
             if (rateCheck is RateLimiter.Result.Blocked) {
                 _snackBarMessage.emit(rateCheck.userMessage)
@@ -314,13 +362,14 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
                 _snackBarMessage.emit("Employee saved successfully")
                 onComplete?.invoke()
             } catch (e: Exception) {
-                _snackBarMessage.emit("Error: ${e.message}")
+                handleWriteException(e, "Error")
             }
         }
     }
 
-    fun deleteEmployee(id: Long) {
+    fun deleteEmployee(id: Long, onDeleted: (() -> Unit)? = null) {
         viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
             val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BULK_WRITE)
             if (rateCheck is RateLimiter.Result.Blocked) {
                 _snackBarMessage.emit(rateCheck.userMessage)
@@ -329,8 +378,9 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
             try {
                 repository.deleteEmployee(id)
                 _snackBarMessage.emit("Employee deleted")
+                onDeleted?.invoke()
             } catch (e: Exception) {
-                _snackBarMessage.emit("Error: ${e.message}")
+                handleWriteException(e, "Error")
             }
         }
     }
@@ -345,6 +395,7 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         notes: String = ""
     ) {
         viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
             val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BULK_WRITE)
             if (rateCheck is RateLimiter.Result.Blocked) {
                 _snackBarMessage.emit(rateCheck.userMessage)
@@ -362,7 +413,31 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
                     notes = notes
                 )
             } catch (e: Exception) {
-                _snackBarMessage.emit("Failed to mark attendance: ${e.message}")
+                handleWriteException(e, "Failed to mark attendance")
+            }
+        }
+    }
+
+    fun markWeeklyOffForMonth(
+        monthYear: String,
+        overwriteExisting: Boolean = false
+    ) {
+        viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BULK_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
+            try {
+                val marked = repository.markWeeklyOffForMonth(monthYear, overwriteExisting)
+                if (marked > 0) {
+                    _snackBarMessage.emit("$monthYear ke $marked weekly off entries mark ho gaye")
+                } else {
+                    _snackBarMessage.emit("Is mahine ke sabhi weekly offs pehle se marked hain")
+                }
+            } catch (e: Exception) {
+                handleWriteException(e, "Weekly off error")
             }
         }
     }
@@ -375,38 +450,33 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         onComplete: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
             val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_MONEY_WRITE)
             if (rateCheck is RateLimiter.Result.Blocked) {
                 _snackBarMessage.emit(rateCheck.userMessage)
                 return@launch
             }
             try {
-                val netPayable = (payout.grossSalary - (payout.allowance) + allowance + bonus - payout.totalAdvancesDeducted - otherDeductions).coerceAtLeast(0.0)
-                val status = when {
-                    payout.paidAmount >= netPayable && netPayable > 0 -> StaffSalaryPayout.STATUS_PAID
-                    payout.paidAmount > 0 -> StaffSalaryPayout.STATUS_PARTIAL
-                    else -> StaffSalaryPayout.STATUS_PENDING
-                }
-                val updated = payout.copy(
+                val employee = repository.getEmployeeById(payout.employeeId)
+                val updated = StaffPayrollCalculator.applyAdjustments(
+                    payout = payout,
+                    employee = employee,
                     allowance = allowance,
                     bonus = bonus,
-                    otherDeductions = otherDeductions,
-                    grossSalary = (payout.grossSalary - payout.allowance + allowance),
-                    netPayable = netPayable,
-                    paymentStatus = status,
-                    updatedAt = System.currentTimeMillis()
+                    otherDeductions = otherDeductions
                 )
                 repository.saveSalaryPayout(updated)
                 _snackBarMessage.emit("Monthly allowances & deductions updated")
                 onComplete?.invoke()
             } catch (e: Exception) {
-                _snackBarMessage.emit("Error updating payroll: ${e.message}")
+                handleWriteException(e, "Error updating payroll")
             }
         }
     }
 
     fun markAllPresent() {
         viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
             val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BULK_WRITE)
             if (rateCheck is RateLimiter.Result.Blocked) {
                 _snackBarMessage.emit(rateCheck.userMessage)
@@ -423,13 +493,14 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
                     _snackBarMessage.emit("All ${empList.size} staff marked Present")
                 }
             } catch (e: Exception) {
-                _snackBarMessage.emit("Error: ${e.message}")
+                handleWriteException(e, "Error")
             }
         }
     }
 
     fun addAdvance(employeeId: Long, amount: Double, reason: String, date: String, onComplete: (() -> Unit)? = null) {
         viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
             val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_MONEY_WRITE)
             if (rateCheck is RateLimiter.Result.Blocked) {
                 _snackBarMessage.emit(rateCheck.userMessage)
@@ -445,28 +516,40 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
                 _snackBarMessage.emit("Advance of ₹${amount.toInt()} recorded")
                 onComplete?.invoke()
             } catch (e: Exception) {
-                _snackBarMessage.emit("Error: ${e.message}")
+                handleWriteException(e, "Error")
             }
         }
     }
 
     fun toggleAdvanceStatus(advanceId: Long, isDeducted: Boolean, monthYear: String?) {
         viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_MONEY_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
             try {
                 repository.toggleAdvanceDeduction(advanceId, isDeducted, monthYear)
             } catch (e: Exception) {
-                _snackBarMessage.emit("Error: ${e.message}")
+                handleWriteException(e, "Error")
             }
         }
     }
 
     fun deleteAdvance(advance: StaffAdvance) {
         viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
+            val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_MONEY_WRITE)
+            if (rateCheck is RateLimiter.Result.Blocked) {
+                _snackBarMessage.emit(rateCheck.userMessage)
+                return@launch
+            }
             try {
                 repository.deleteAdvance(advance)
                 _snackBarMessage.emit("Advance record removed")
             } catch (e: Exception) {
-                _snackBarMessage.emit("Error: ${e.message}")
+                handleWriteException(e, "Error")
             }
         }
     }
@@ -495,31 +578,34 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         onComplete: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
+            if (!ensureWriteAccess()) return@launch
             val rateCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_MONEY_WRITE)
             if (rateCheck is RateLimiter.Result.Blocked) {
                 _snackBarMessage.emit(rateCheck.userMessage)
                 return@launch
             }
             try {
+                val roundedPaid = StaffPayrollCalculator.round2(paidAmount.coerceAtLeast(0.0))
                 val status = when {
-                    paidAmount >= payout.netPayable -> StaffSalaryPayout.STATUS_PAID
-                    paidAmount > 0.0 -> StaffSalaryPayout.STATUS_PARTIAL
+                    roundedPaid >= payout.netPayable && payout.netPayable > 0.0 -> StaffSalaryPayout.STATUS_PAID
+                    roundedPaid > 0.0 -> StaffSalaryPayout.STATUS_PARTIAL
                     else -> StaffSalaryPayout.STATUS_PENDING
                 }
                 val todayStr = LocalDate.now().format(dateFormatter)
 
                 val updatedPayout = payout.copy(
-                    paidAmount = paidAmount,
+                    paidAmount = roundedPaid,
                     paymentStatus = status,
                     paymentDate = todayStr,
                     paymentMode = paymentMode,
-                    notes = notes
+                    notes = notes,
+                    updatedAt = System.currentTimeMillis()
                 )
                 repository.saveSalaryPayout(updatedPayout)
-                _snackBarMessage.emit("Salary payment of ₹${paidAmount.toInt()} saved")
+                _snackBarMessage.emit("Salary payment of ₹${roundedPaid.toInt()} saved")
                 onComplete?.invoke()
             } catch (e: Exception) {
-                _snackBarMessage.emit("Error: ${e.message}")
+                handleWriteException(e, "Error")
             }
         }
     }

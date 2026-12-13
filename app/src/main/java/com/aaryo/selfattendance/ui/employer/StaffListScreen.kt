@@ -4,9 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -38,9 +40,30 @@ fun StaffListScreen(
 ) {
     val context = LocalContext.current
     val allEmployees by viewModel.allEmployees.collectAsState()
+    val isBusinessPro by viewModel.isBusinessPro.collectAsState()
+    val isWriteAllowed = remember(isBusinessPro) { viewModel.isWriteAllowed() }
+    val snackbarHostState = remember { SnackbarHostState() }
+
     var searchQuery by remember { mutableStateOf("") }
     var showAddStaffDialog by remember { mutableStateOf(false) }
     var editingEmployee by remember { mutableStateOf<Employee?>(null) }
+    var showBusinessPlansSheet by remember { mutableStateOf(false) }
+
+    if (showBusinessPlansSheet) {
+        BusinessPlansBottomSheet(onDismiss = { showBusinessPlansSheet = false })
+    }
+
+    LaunchedEffect(viewModel.snackBarMessage) {
+        viewModel.snackBarMessage.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(viewModel.showUpgradeSheet) {
+        viewModel.showUpgradeSheet.collect {
+            showBusinessPlansSheet = true
+        }
+    }
 
     val filteredEmployees = remember(allEmployees, searchQuery) {
         if (searchQuery.isBlank()) allEmployees
@@ -52,6 +75,7 @@ fun StaffListScreen(
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Staff Directory (${allEmployees.size})", fontWeight = FontWeight.Bold) },
@@ -65,10 +89,14 @@ fun StaffListScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = {
-                    editingEmployee = null
-                    showAddStaffDialog = true
+                    if (isWriteAllowed) {
+                        editingEmployee = null
+                        showAddStaffDialog = true
+                    } else {
+                        showBusinessPlansSheet = true
+                    }
                 },
-                icon = { Icon(Icons.Default.PersonAdd, contentDescription = null) },
+                icon = { Icon(if (isWriteAllowed) Icons.Default.PersonAdd else Icons.Default.Lock, contentDescription = null) },
                 text = { Text("Add Staff") }
             )
         }
@@ -79,6 +107,12 @@ fun StaffListScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
+            if (!isWriteAllowed) {
+                TrialExpiredReadOnlyBanner(
+                    onUpgradeClick = { showBusinessPlansSheet = true },
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+            }
             // Search Bar
             OutlinedTextField(
                 value = searchQuery,
@@ -131,8 +165,12 @@ fun StaffListScreen(
                             employee = emp,
                             onClick = { navController.navigate("staff_detail/${emp.id}") },
                             onEdit = {
-                                editingEmployee = emp
-                                showAddStaffDialog = true
+                                if (isWriteAllowed) {
+                                    editingEmployee = emp
+                                    showAddStaffDialog = true
+                                } else {
+                                    showBusinessPlansSheet = true
+                                }
                             },
                             onCall = {
                                 if (emp.phone.isNotBlank()) {
@@ -271,6 +309,20 @@ fun StaffRowCard(
                                 )
                             }
                         }
+                        if (employee.weeklyOffDay.isNotBlank() && employee.weeklyOffDay != Employee.WEEKLY_OFF_NONE) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color(0xFF0D9488).copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = "Off: ${employee.weeklyOffDay.take(3)}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF0D9488),
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                     if (employee.phone.isNotBlank()) {
                         Text(
@@ -307,7 +359,14 @@ fun AddEditStaffDialog(
     var phone by remember { mutableStateOf(initialEmployee?.phone ?: "") }
     var designation by remember { mutableStateOf(initialEmployee?.designation ?: "Staff") }
     var salaryType by remember { mutableStateOf(initialEmployee?.salaryType ?: Employee.SALARY_TYPE_MONTHLY) }
-    var baseSalary by remember { mutableStateOf(if (initialEmployee != null && initialEmployee.baseSalary > 0) initialEmployee.baseSalary.toInt().toString() else "") }
+    val initialRate = remember(initialEmployee) {
+        when {
+            initialEmployee == null -> 0.0
+            initialEmployee.salaryType == Employee.SALARY_TYPE_HOURLY && initialEmployee.hourlyRate > 0.0 -> initialEmployee.hourlyRate
+            else -> initialEmployee.baseSalary
+        }
+    }
+    var baseSalary by remember { mutableStateOf(if (initialRate > 0) initialRate.toInt().toString() else "") }
     var overtimeRate by remember { mutableStateOf(if (initialEmployee != null && initialEmployee.overtimeRatePerHour > 0) initialEmployee.overtimeRatePerHour.toInt().toString() else "") }
     
     // Shift & Timings
@@ -315,6 +374,7 @@ fun AddEditStaffDialog(
     var shiftStartTime by remember { mutableStateOf(initialEmployee?.shiftStartTime ?: "09:00") }
     var shiftEndTime by remember { mutableStateOf(initialEmployee?.shiftEndTime ?: "18:00") }
     var standardHours by remember { mutableStateOf(initialEmployee?.standardShiftHours?.toString() ?: "8.0") }
+    var weeklyOffDay by remember { mutableStateOf(initialEmployee?.weeklyOffDay ?: Employee.WEEKLY_OFF_SUNDAY) }
     
     // Allowances & Deductions
     var fixedAllowance by remember { mutableStateOf(if (initialEmployee != null && initialEmployee.fixedAllowance > 0) initialEmployee.fixedAllowance.toInt().toString() else "") }
@@ -475,6 +535,32 @@ fun AddEditStaffDialog(
                         )
                     }
                 }
+                item {
+                    Text(
+                        "Weekly Off Day (Paid for Monthly Staff)",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Employee.WEEKLY_OFF_OPTIONS.forEach { dayOption ->
+                            val displayLabel = if (dayOption == Employee.WEEKLY_OFF_NONE) {
+                                "None"
+                            } else {
+                                dayOption.take(3).lowercase().replaceFirstChar { it.uppercase() }
+                            }
+                            FilterChip(
+                                selected = weeklyOffDay == dayOption,
+                                onClick = { weeklyOffDay = dayOption },
+                                label = { Text(displayLabel, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                }
 
                 // Allowances & Deductions
                 item {
@@ -546,17 +632,20 @@ fun AddEditStaffDialog(
             Button(
                 onClick = {
                     if (name.isNotBlank()) {
+                        val parsedBase = baseSalary.toDoubleOrNull() ?: 0.0
                         val emp = (initialEmployee ?: Employee(name = name)).copy(
                             name = name.trim(),
                             phone = phone.trim(),
                             designation = designation.trim(),
                             salaryType = salaryType,
-                            baseSalary = baseSalary.toDoubleOrNull() ?: 0.0,
+                            baseSalary = parsedBase,
+                            hourlyRate = if (salaryType == Employee.SALARY_TYPE_HOURLY) parsedBase else (initialEmployee?.hourlyRate ?: 0.0),
                             overtimeRatePerHour = overtimeRate.toDoubleOrNull() ?: 0.0,
                             shiftName = shiftName.trim(),
                             shiftStartTime = shiftStartTime.trim(),
                             shiftEndTime = shiftEndTime.trim(),
                             standardShiftHours = standardHours.toDoubleOrNull() ?: 8.0,
+                            weeklyOffDay = weeklyOffDay,
                             fixedAllowance = fixedAllowance.toDoubleOrNull() ?: 0.0,
                             pfDeduction = pfDeduction.toDoubleOrNull() ?: 0.0,
                             esiDeduction = esiDeduction.toDoubleOrNull() ?: 0.0,

@@ -88,21 +88,8 @@ object ReferralRepository {
                 .set(data, SetOptions.merge()).await()
             Log.d(TAG, "Referral linked: referrer=$referrerUid, referred=$myUid")
 
-            // Update referrer count in leaderboard collection for gamification
-            try {
-                db.collection("referral_leaderboard").document(referrerUid)
-                    .set(
-                        mapOf(
-                            "uid"           to referrerUid,
-                            "referralCount" to FieldValue.increment(1),
-                            "updatedAt"     to System.currentTimeMillis()
-                        ),
-                        SetOptions.merge()
-                    )
-            } catch (e: Exception) {
-                Log.w(TAG, "Leaderboard increment failed: ${e.message}")
-            }
-
+            // Note: referral_leaderboard/{uid} is strictly owner-write in firestore.rules;
+            // each referrer syncs their own leaderboard doc via syncMyLeaderboardStats().
             true
         } catch (e: Exception) {
             Log.e(TAG, "linkReferral failed: ${e.message}")
@@ -313,21 +300,29 @@ object ReferralRepository {
     suspend fun syncMyLeaderboardStats(name: String, uniqueId: String, currentReferralsCount: Int, coinsEarned: Long) {
         val myUid = uid ?: return
         try {
-            val displayName = name.ifBlank { "User " + myUid.take(4).uppercase() }
-            val displayUniqueId = uniqueId.ifBlank { "AX-" + myUid.take(6).uppercase() }
+            val displayName = name.trim()
+                .ifBlank { "User " + myUid.take(4).uppercase() }
+                .take(100)
+            val fallbackUniqueId = "AX-" + myUid.filter { it.isLetterOrDigit() }.take(6).uppercase().ifBlank { "000000" }
+            val trimmedUniqueId = uniqueId.trim()
+            val displayUniqueId = if (Regex("^AX-[0-9A-Za-z]{1,10}$").matches(trimmedUniqueId)) {
+                trimmedUniqueId
+            } else {
+                fallbackUniqueId
+            }
             val data = mapOf(
                 "uid"           to myUid,
                 "name"          to displayName,
                 "uniqueId"      to displayUniqueId,
-                "referralCount" to currentReferralsCount,
-                "coinsEarned"   to coinsEarned,
+                "referralCount" to currentReferralsCount.coerceAtLeast(0),
+                "coinsEarned"   to coinsEarned.coerceAtLeast(0L),
                 "updatedAt"     to System.currentTimeMillis()
             )
             db.collection("referral_leaderboard").document(myUid)
                 .set(data, SetOptions.merge()).await()
             Log.d(TAG, "Leaderboard stats synced for $myUid: count=$currentReferralsCount")
         } catch (e: Exception) {
-            Log.w(TAG, "syncMyLeaderboardStats failed: ${e.message}")
+            Log.e(TAG, "syncMyLeaderboardStats failed for $myUid: ${e.message}", e)
         }
     }
 
@@ -337,7 +332,7 @@ object ReferralRepository {
         val resultList = mutableListOf<LeaderboardItem>()
 
         try {
-            // 1. Fetch top referrers from Firestore collection
+            // 1. Fetch top referrers from Firestore referral_leaderboard collection
             val querySnapshot = db.collection("referral_leaderboard")
                 .orderBy("referralCount", Query.Direction.DESCENDING)
                 .limit(50)
@@ -361,48 +356,8 @@ object ReferralRepository {
                     )
                 )
             }
-
-            // Also fetch real registered users from "users" collection
-            val usersSnapshot = db.collection("users")
-                .limit(50)
-                .get().await()
-
-            for (doc in usersSnapshot.documents) {
-                val itemUid = doc.id
-                if (resultList.any { it.uid == itemUid }) continue
-
-                val name = doc.getString("name")?.takeIf { it.isNotBlank() }
-                    ?: ("User " + itemUid.take(4).uppercase())
-                val uId = doc.getString("uniqueId")?.takeIf { it.isNotBlank() }
-                    ?: ("AX-" + itemUid.take(6).uppercase())
-
-                @Suppress("UNCHECKED_CAST")
-                val rewardsSnap = doc.get("rewards") as? Map<String, Any>
-                val coins = (rewardsSnap?.get("coinBalance") as? Number)?.toLong()
-                    ?: (doc.get("axCoins") as? Number)?.toLong()
-                    ?: 0L
-
-                val totalEarned = (rewardsSnap?.get("totalCoinsEarned") as? Number)?.toLong() ?: coins
-                val effectiveCoins = maxOf(coins, totalEarned)
-
-                if (effectiveCoins > 0) {
-                    val count = (effectiveCoins / 450).toInt()
-                    val level = maxOf(1, (effectiveCoins / 400).toInt())
-                    resultList.add(
-                        LeaderboardItem(
-                            uid           = itemUid,
-                            name          = name,
-                            uniqueId      = uId,
-                            referralCount = count,
-                            coinsEarned   = effectiveCoins,
-                            level         = level,
-                            isCurrentUser = (itemUid == myUid)
-                        )
-                    )
-                }
-            }
         } catch (e: Exception) {
-            Log.w(TAG, "fetchLeaderboard from Firestore error: ${e.message}")
+            Log.e(TAG, "fetchLeaderboard from Firestore failed: ${e.message}", e)
         }
 
         // 2. Ensure current user is in the list with their accurate referrals
