@@ -356,4 +356,41 @@ class StaffPayrollCalculatorTest {
         assertEquals(767.74, paidRecalc.netPayable, 0.001)
         assertEquals(StaffSalaryPayout.STATUS_PAID, paidRecalc.paymentStatus)
     }
+
+    @Test
+    fun resolvePaymentStatus_handlesWholeRupeeSettlementAndTruePartials() {
+        // Exact decimal match -> PAID
+        assertEquals(
+            StaffSalaryPayout.STATUS_PAID,
+            StaffPayrollCalculator.resolvePaymentStatus(paidAmount = 967.74, netPayable = 967.74)
+        )
+        // Whole-rupee payment of fractional salary (e.g. ₹967 paid for ₹967.74) -> PAID
+        assertEquals(
+            StaffSalaryPayout.STATUS_PAID,
+            StaffPayrollCalculator.resolvePaymentStatus(paidAmount = 967.0, netPayable = 967.74)
+        )
+        // Rounded up whole-rupee payment -> PAID
+        assertEquals(
+            StaffSalaryPayout.STATUS_PAID,
+            StaffPayrollCalculator.resolvePaymentStatus(paidAmount = 968.0, netPayable = 967.74)
+        )
+        // True partial (short by >= ₹1 on whole or fractional net) -> PARTIAL
+        assertEquals(
+            StaffSalaryPayout.STATUS_PARTIAL,
+            StaffPayrollCalculator.resolvePaymentStatus(paidAmount = 966.0, netPayable = 967.74)
+        )
+        assertEquals(
+            StaffSalaryPayout.STATUS_PARTIAL,
+            StaffPayrollCalculator.resolvePaymentStatus(paidAmount = 999.0, netPayable = 1000.0)
+        )
+        // Zero paid -> PENDING
+        assertEquals(
+            StaffSalaryPayout.STATUS_PENDING,
+            StaffPayrollCalculator.resolvePaymentStatus(paidAmount = 0.0, netPayable = 967.74)
+        )
+        assertEquals(
+            StaffSalaryPayout.STATUS_PENDING,
+            StaffPayrollCalculator.resolvePaymentStatus(paidAmount = 0.0, netPayable = 0.50)
+        )
+    }
 }

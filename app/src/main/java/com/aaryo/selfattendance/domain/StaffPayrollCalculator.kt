@@ -26,6 +26,24 @@ object StaffPayrollCalculator {
     fun round2(value: Double): Double = round(value * 100.0) / 100.0
 
     /**
+     * Resolves payout status cleanly.
+     * Treats whole-rupee settlement of a fractional netPayable (e.g. paying ₹967 for ₹967.74,
+     * where paidAmount >= floor(netPayable) and shortfall < ₹1) as PAID so cash/UPI whole-rupee
+     * payments never get stuck as PARTIAL due to paise rounding.
+     */
+    fun resolvePaymentStatus(paidAmount: Double, netPayable: Double): String {
+        val paid = round2(paidAmount.coerceAtLeast(0.0))
+        val net = round2(netPayable.coerceAtLeast(0.0))
+        return when {
+            paid <= 0.0 -> StaffSalaryPayout.STATUS_PENDING
+            net <= 0.0 -> StaffSalaryPayout.STATUS_PAID
+            paid >= net -> StaffSalaryPayout.STATUS_PAID
+            paid >= kotlin.math.floor(net) && (net - paid) < 1.0 -> StaffSalaryPayout.STATUS_PAID
+            else -> StaffSalaryPayout.STATUS_PARTIAL
+        }
+    }
+
+    /**
      * Returns the last calendar day of [monthYear] ("YYYY-MM") as "YYYY-MM-DD".
      */
     fun monthEndDate(monthYear: String): String {
@@ -151,11 +169,7 @@ object StaffPayrollCalculator {
         val paidAmount = round2((existingPayout?.paidAmount ?: 0.0).coerceAtLeast(0.0))
         val netPayable = round2((grossSalary + bonus - totalAdvances - otherDeductions).coerceAtLeast(0.0))
 
-        val paymentStatus = when {
-            paidAmount >= netPayable && netPayable > 0.0 -> StaffSalaryPayout.STATUS_PAID
-            paidAmount > 0.0 -> StaffSalaryPayout.STATUS_PARTIAL
-            else -> StaffSalaryPayout.STATUS_PENDING
-        }
+        val paymentStatus = resolvePaymentStatus(paidAmount, netPayable)
 
         return StaffSalaryPayout(
             id = existingPayout?.id ?: 0L,
@@ -219,11 +233,7 @@ object StaffPayrollCalculator {
         }
         val bonusOverridden = newBonus > OVERRIDE_EPSILON
 
-        val status = when {
-            payout.paidAmount >= newNet && newNet > 0.0 -> StaffSalaryPayout.STATUS_PAID
-            payout.paidAmount > 0.0 -> StaffSalaryPayout.STATUS_PARTIAL
-            else -> StaffSalaryPayout.STATUS_PENDING
-        }
+        val status = resolvePaymentStatus(payout.paidAmount, newNet)
 
         return payout.copy(
             allowance = newAllowance,

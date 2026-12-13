@@ -57,9 +57,10 @@ class SelfAttendanceApp : Application() {
     }
 
     /**
-     * Pre-creates and initializes Chromium Simple Cache directories.
-     * Prevents opendir 'No such file or directory' errors when Chromium WebView
-     * initializes its disk cache.
+     * Pre-creates Chromium Simple Cache directories and removes unsigned/corrupted
+     * WebView Finch variations seed files before AdMob/WebView initializes.
+     * Prevents opendir 'No such file or directory' and
+     * 'variations_seed_loader.cc: Seed missing signature' logcat errors.
      */
     private fun cleanCorruptedWebViewCache() {
         try {
@@ -75,6 +76,15 @@ class SelfAttendanceApp : Application() {
             val appWasmDir = java.io.File(appWebviewCache, "wasm")
             if (!appJsDir.exists()) appJsDir.mkdirs()
             if (!appWasmDir.exists()) appWasmDir.mkdirs()
+
+            // Remove unsigned/corrupt Chromium variations seed files in app_webview
+            val appWebviewData = java.io.File(applicationInfo.dataDir, "app_webview")
+            listOf("variations_seed", "variations_seed_new", "variations_stamp").forEach { name ->
+                val seedFile = java.io.File(appWebviewData, name)
+                if (seedFile.exists()) {
+                    seedFile.delete()
+                }
+            }
         } catch (e: Exception) {
             Log.w("AppInit", "WebView cache dir preparation: ${e.message}")
         }

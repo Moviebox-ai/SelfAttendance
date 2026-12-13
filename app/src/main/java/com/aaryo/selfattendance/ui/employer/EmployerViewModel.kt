@@ -586,11 +586,7 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
             }
             try {
                 val roundedPaid = StaffPayrollCalculator.round2(paidAmount.coerceAtLeast(0.0))
-                val status = when {
-                    roundedPaid >= payout.netPayable && payout.netPayable > 0.0 -> StaffSalaryPayout.STATUS_PAID
-                    roundedPaid > 0.0 -> StaffSalaryPayout.STATUS_PARTIAL
-                    else -> StaffSalaryPayout.STATUS_PENDING
-                }
+                val status = StaffPayrollCalculator.resolvePaymentStatus(roundedPaid, payout.netPayable)
                 val todayStr = LocalDate.now().format(dateFormatter)
 
                 val updatedPayout = payout.copy(

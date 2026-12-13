@@ -105,7 +105,12 @@ fun SalaryPayrollScreen(
     val totalPaid = remember(calculatedPayouts) {
         calculatedPayouts.values.sumOf { it.paidAmount }
     }
-    val totalPending = (totalNetPayable - totalPaid).coerceAtLeast(0.0)
+    val totalPending = remember(calculatedPayouts) {
+        calculatedPayouts.values.sumOf { payout ->
+            if (payout.paymentStatus == StaffSalaryPayout.STATUS_PAID) 0.0
+            else (payout.netPayable - payout.paidAmount).coerceAtLeast(0.0)
+        }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -357,13 +362,13 @@ fun SalaryPayrollScreen(
 
     // Pay Salary Dialog
     payingPayout?.let { (emp, payout) ->
-        var allowanceAmt by remember(payout) { mutableStateOf(if (payout.allowance > 0) payout.allowance.toInt().toString() else "0") }
-        var bonusAmt by remember(payout) { mutableStateOf(if (payout.bonus > 0) payout.bonus.toInt().toString() else "0") }
-        var otherDeductionAmt by remember(payout) { mutableStateOf(if (payout.otherDeductions > 0) payout.otherDeductions.toInt().toString() else "0") }
-        
+        var allowanceAmt by remember(payout) { mutableStateOf(formatPayrollAmount(payout.allowance)) }
+        var bonusAmt by remember(payout) { mutableStateOf(formatPayrollAmount(payout.bonus)) }
+        var otherDeductionAmt by remember(payout) { mutableStateOf(formatPayrollAmount(payout.otherDeductions)) }
+
         // Base Earned without allowances
-        val baseEarnedOnly = remember(payout) { (payout.grossSalary - payout.allowance).coerceAtLeast(0.0) }
-        
+        val baseEarnedOnly = remember(payout) { StaffPayrollCalculator.round2((payout.grossSalary - payout.allowance).coerceAtLeast(0.0)) }
+
         val currentAllowance = allowanceAmt.toDoubleOrNull() ?: 0.0
         val currentBonus = bonusAmt.toDoubleOrNull() ?: 0.0
         val currentDeductions = otherDeductionAmt.toDoubleOrNull() ?: 0.0
@@ -375,8 +380,27 @@ fun SalaryPayrollScreen(
             otherDeductions = currentDeductions
         )
         val dynamicNet = previewPayout.netPayable
-        
-        var payAmount by remember(payout) { mutableStateOf(if (payout.paidAmount > 0) payout.paidAmount.toInt().toString() else payout.netPayable.toInt().toString()) }
+
+        var hasManuallyEditedPay by remember(payout) { mutableStateOf(false) }
+        var payAmount by remember(payout) {
+            mutableStateOf(
+                if (payout.paidAmount > 0.0 && payout.paymentStatus == StaffSalaryPayout.STATUS_PAID) {
+                    formatPayrollAmount(payout.paidAmount)
+                } else {
+                    formatPayrollAmount(payout.netPayable)
+                }
+            )
+        }
+        // Keep payAmount synced with Allowance/Bonus/Deductions edits unless user typed a custom amount
+        LaunchedEffect(dynamicNet) {
+            if (!hasManuallyEditedPay) {
+                payAmount = formatPayrollAmount(dynamicNet)
+            }
+        }
+
+        val currentPayDouble = payAmount.toDoubleOrNull() ?: 0.0
+        val previewStatus = StaffPayrollCalculator.resolvePaymentStatus(currentPayDouble, dynamicNet)
+
         var paymentMode by remember(payout) { mutableStateOf(payout.paymentMode) }
         var notes by remember(payout) { mutableStateOf(payout.notes) }
 
@@ -391,18 +415,53 @@ fun SalaryPayrollScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
-                            Text("Base + OT Earned: ₹${baseEarnedOnly.toInt()}  |  Advance: -₹${payout.totalAdvancesDeducted.toInt()}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(2.dp))
-                            Text("Estimated Net Payable: ₹${dynamicNet.toInt()}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 14.sp)
+                            Text(
+                                "Base + OT Earned: ₹${formatPayrollAmount(baseEarnedOnly)}  |  Advance: -₹${formatPayrollAmount(payout.totalAdvancesDeducted)}",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Net Payable: ₹${formatPayrollAmount(dynamicNet)}",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 14.sp
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = when (previewStatus) {
+                                        StaffSalaryPayout.STATUS_PAID -> Color(0xFF2E7D32).copy(alpha = 0.16f)
+                                        StaffSalaryPayout.STATUS_PARTIAL -> Color(0xFFF57C00).copy(alpha = 0.16f)
+                                        else -> Color(0xFFC62828).copy(alpha = 0.16f)
+                                    }
+                                ) {
+                                    Text(
+                                        text = previewStatus,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when (previewStatus) {
+                                            StaffSalaryPayout.STATUS_PAID -> Color(0xFF2E7D32)
+                                            StaffSalaryPayout.STATUS_PARTIAL -> Color(0xFFF57C00)
+                                            else -> Color(0xFFC62828)
+                                        },
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
                         }
                     }
-                    
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = allowanceAmt,
                             onValueChange = { allowanceAmt = it },
                             label = { Text("Allowance (+)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -410,7 +469,7 @@ fun SalaryPayrollScreen(
                             value = bonusAmt,
                             onValueChange = { bonusAmt = it },
                             label = { Text("Bonus (+)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -420,19 +479,41 @@ fun SalaryPayrollScreen(
                         value = otherDeductionAmt,
                         onValueChange = { otherDeductionAmt = it },
                         label = { Text("PF / ESI / Other Deductions (-)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    OutlinedTextField(
-                        value = payAmount,
-                        onValueChange = { payAmount = it },
-                        label = { Text("Actual Paid Amount (₹)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = payAmount,
+                            onValueChange = {
+                                hasManuallyEditedPay = true
+                                payAmount = it
+                            },
+                            label = { Text("Actual Paid Amount (₹)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (previewStatus != StaffSalaryPayout.STATUS_PAID && dynamicNet > 0.0) {
+                            FilledTonalButton(
+                                onClick = {
+                                    hasManuallyEditedPay = false
+                                    payAmount = formatPayrollAmount(dynamicNet)
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Full", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
                     Text("Payment Mode", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -492,6 +573,16 @@ fun SalaryPayrollScreen(
                 }
             }
         )
+    }
+}
+
+private fun formatPayrollAmount(value: Double): String {
+    val rounded = StaffPayrollCalculator.round2(value.coerceAtLeast(0.0))
+    val whole = rounded.toLong()
+    return if (kotlin.math.abs(rounded - whole.toDouble()) < 0.005) {
+        whole.toString()
+    } else {
+        String.format(Locale.US, "%.2f", rounded)
     }
 }
 
