@@ -1,6 +1,7 @@
 package com.aaryo.selfattendance.ui.employer
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aaryo.selfattendance.data.local.PreferencesManager
@@ -8,17 +9,33 @@ import com.aaryo.selfattendance.data.model.Employee
 import com.aaryo.selfattendance.data.model.StaffAdvance
 import com.aaryo.selfattendance.data.model.StaffAttendance
 import com.aaryo.selfattendance.data.model.StaffSalaryPayout
+import com.aaryo.selfattendance.data.repository.StaffBackupRepository
+import com.aaryo.selfattendance.data.repository.StaffCloudSync
 import com.aaryo.selfattendance.data.repository.StaffRepository
 import com.aaryo.selfattendance.security.RateLimiter
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EmployerViewModel(application: Application) : AndroidViewModel(application) {
 
+    companion object {
+        private const val TAG = "EmployerViewModel"
+        // Shared across all screen-scoped EmployerViewModel instances so auto-restore/first-backup
+        // never races when multiple Business Mode screens instantiate their own ViewModel.
+        private val syncMutex = Mutex()
+    }
+
     private val repository = StaffRepository(application)
+    private val backupRepository = StaffBackupRepository(application)
     val prefs = PreferencesManager(application)
 
     private val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -71,8 +88,164 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         .flatMapLatest { month -> repository.getPayoutsForMonth(month) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _snackBarMessage = MutableSharedFlow<String>()
+    private val _snackBarMessage = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackBarMessage: SharedFlow<String> = _snackBarMessage
+
+    private val _isBackingUp = MutableStateFlow(false)
+    val isBackingUp: StateFlow<Boolean> = _isBackingUp.asStateFlow()
+
+    private val _lastBackupTime = MutableStateFlow(prefs.lastStaffBackupTime)
+    val lastBackupTime: StateFlow<Long> = _lastBackupTime.asStateFlow()
+
+    init {
+        autoRestoreOrFirstBackup()
+    }
+
+    // ───────────────── Cloud Backup & Restore ─────────────────
+
+    private fun refreshBusinessProfileFromPrefs() {
+        _businessName.value = prefs.businessName
+        _businessOwnerName.value = prefs.businessOwnerName
+        _businessPhone.value = prefs.businessPhone
+        _businessEmail.value = prefs.businessEmail
+        _businessAddress.value = prefs.businessAddress
+        _businessGstin.value = prefs.businessGstin
+        _businessCurrency.value = prefs.businessCurrency
+    }
+
+    /**
+     * App open hone par ek baar check karta hai:
+     * 1. Local staff 0 ho aur cloud backup maujood ho -> automatic restore.
+     * 2. Local staff maujood ho par kabhi backup upload na hua ho -> first full backup.
+     */
+    private fun autoRestoreOrFirstBackup() {
+        viewModelScope.launch {
+            syncMutex.withLock {
+                val uid = try {
+                    FirebaseAuth.getInstance().currentUser?.uid
+                } catch (e: Exception) {
+                    Log.e(TAG, "Auth unavailable during auto sync: ${e.message}")
+                    null
+                } ?: return@withLock
+
+                if (uid.isBlank() || prefs.staffRestoreCheckedUid == uid) {
+                    _lastBackupTime.value = prefs.lastStaffBackupTime
+                    return@withLock
+                }
+
+                try {
+                    val localCount = repository.getEmployeeCount()
+                    if (localCount == 0) {
+                        val hasCloud = backupRepository.hasBackup(uid)
+                        if (hasCloud) {
+                            _isBackingUp.value = true
+                            val restored = try {
+                                backupRepository.restoreAll(uid)
+                            } finally {
+                                _isBackingUp.value = false
+                            }
+                            if (restored > 0) {
+                                refreshBusinessProfileFromPrefs()
+                                _lastBackupTime.value = prefs.lastStaffBackupTime
+                                _snackBarMessage.emit("Cloud se $restored staff records automatically restore ho gaye")
+                            }
+                        }
+                        prefs.staffRestoreCheckedUid = uid
+                    } else if (prefs.lastStaffBackupTime == 0L) {
+                        // Local staff data pehle se hai par cloud backup kabhi nahi hua
+                        val uploaded = backupRepository.backupAll(uid)
+                        if (uploaded > 0) {
+                            _lastBackupTime.value = prefs.lastStaffBackupTime
+                        }
+                        prefs.staffRestoreCheckedUid = uid
+                    } else {
+                        _lastBackupTime.value = prefs.lastStaffBackupTime
+                        prefs.staffRestoreCheckedUid = uid
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Transient network failure par staffRestoreCheckedUid set mat karo taaki next launch par retry ho
+                    Log.e(TAG, "autoRestoreOrFirstBackup failed: ${e.message}", e)
+                }
+            }
+        }
+    }
+
+    fun backupNow(onSuccess: () -> Unit = {}) {
+        if (_isBackingUp.value) return
+
+        // Pehle sirf check karo — slot consume sirf successful backup par hoga
+        val rateCheck = RateLimiter.checkOnly(RateLimiter.Action.EMPLOYER_BACKUP_SYNC)
+        if (rateCheck is RateLimiter.Result.Blocked) {
+            viewModelScope.launch {
+                _snackBarMessage.emit(rateCheck.userMessage)
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _isBackingUp.value = true
+            try {
+                val uid = FirebaseAuth.getInstance().currentUser?.uid
+                    ?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Please sign in first to back up staff data")
+
+                val count = withContext(Dispatchers.IO) {
+                    backupRepository.backupAll(uid)
+                }
+
+                if (count == 0) {
+                    _snackBarMessage.emit("Backup ke liye koi staff record nahi mila")
+                } else {
+                    RateLimiter.recordAttempt(RateLimiter.Action.EMPLOYER_BACKUP_SYNC)
+                    _lastBackupTime.value = prefs.lastStaffBackupTime
+                    prefs.staffRestoreCheckedUid = uid
+                    onSuccess()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Manual staff backup failed", e)
+                _snackBarMessage.emit("Backup failed: ${e.localizedMessage ?: e.message ?: "Unknown error"}")
+            } finally {
+                _isBackingUp.value = false
+            }
+        }
+    }
+
+    fun restoreNow() {
+        if (_isBackingUp.value) return
+
+        viewModelScope.launch {
+            _isBackingUp.value = true
+            try {
+                val uid = FirebaseAuth.getInstance().currentUser?.uid
+                    ?.takeIf { it.isNotBlank() }
+                    ?: throw IllegalStateException("Please sign in first to restore staff data")
+
+                val restored = withContext(Dispatchers.IO) {
+                    backupRepository.restoreAll(uid)
+                }
+
+                if (restored == 0) {
+                    _snackBarMessage.emit("Cloud me koi staff backup nahi mila")
+                } else {
+                    refreshBusinessProfileFromPrefs()
+                    _lastBackupTime.value = prefs.lastStaffBackupTime
+                    prefs.staffRestoreCheckedUid = uid
+                    _snackBarMessage.emit("Cloud se $restored staff records restore ho gaye")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Manual staff restore failed", e)
+                _snackBarMessage.emit("Restore failed: ${e.localizedMessage ?: e.message ?: "Unknown error"}")
+            } finally {
+                _isBackingUp.value = false
+            }
+        }
+    }
 
     // ───────────────── Actions ─────────────────
 
@@ -87,6 +260,7 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
     fun updateBusinessName(name: String) {
         prefs.businessName = name
         _businessName.value = name
+        StaffCloudSync.syncBusinessProfile(prefs)
     }
 
     fun updateFullBusinessProfile(
@@ -121,6 +295,7 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         _businessAddress.value = trimmedAddress
         _businessGstin.value = trimmedGstin
         _businessCurrency.value = trimmedCurrency
+        StaffCloudSync.syncBusinessProfile(prefs)
 
         viewModelScope.launch {
             _snackBarMessage.emit("Business profile updated successfully")

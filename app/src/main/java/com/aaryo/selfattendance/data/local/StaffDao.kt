@@ -39,6 +39,18 @@ interface StaffDao {
     @Query("SELECT COUNT(*) FROM employees WHERE isActive = 1")
     fun getActiveEmployeeCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM employees")
+    suspend fun getEmployeeCountOnce(): Int
+
+    @Query("SELECT * FROM employees ORDER BY id ASC")
+    suspend fun getAllEmployeesOnce(): List<Employee>
+
+    @Query("DELETE FROM employees")
+    suspend fun deleteAllEmployees()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEmployees(employees: List<Employee>)
+
     // ───────────────── Staff Attendance CRUD ─────────────────
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -64,6 +76,12 @@ interface StaffDao {
 
     @Query("DELETE FROM staff_attendance WHERE employeeId = :employeeId AND date = :date")
     suspend fun deleteAttendanceRecord(employeeId: Long, date: String)
+
+    @Query("SELECT * FROM staff_attendance ORDER BY employeeId ASC, date ASC")
+    suspend fun getAllAttendanceOnce(): List<StaffAttendance>
+
+    @Query("SELECT * FROM staff_attendance WHERE employeeId = :employeeId")
+    suspend fun getAttendanceForEmployeeOnce(employeeId: Long): List<StaffAttendance>
 
     // ───────────────── Staff Advances CRUD ─────────────────
 
@@ -91,6 +109,18 @@ interface StaffDao {
     @Query("UPDATE staff_advances SET isDeducted = :isDeducted, deductionMonthYear = :monthYear WHERE id = :advanceId")
     suspend fun updateAdvanceDeductionStatus(advanceId: Long, isDeducted: Boolean, monthYear: String?)
 
+    @Query("SELECT * FROM staff_advances ORDER BY id ASC")
+    suspend fun getAllAdvancesOnce(): List<StaffAdvance>
+
+    @Query("SELECT * FROM staff_advances WHERE employeeId = :employeeId")
+    suspend fun getAdvancesForEmployeeOnce(employeeId: Long): List<StaffAdvance>
+
+    @Query("SELECT * FROM staff_advances WHERE id = :advanceId LIMIT 1")
+    suspend fun getAdvanceById(advanceId: Long): StaffAdvance?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAdvances(advances: List<StaffAdvance>)
+
     // ───────────────── Salary Payout CRUD ─────────────────
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -110,4 +140,13 @@ interface StaffDao {
 
     @Query("DELETE FROM staff_salary_payouts WHERE employeeId = :employeeId AND monthYear = :monthYear")
     suspend fun deletePayout(employeeId: Long, monthYear: String)
+
+    @Query("SELECT * FROM staff_salary_payouts ORDER BY employeeId ASC, monthYear ASC")
+    suspend fun getAllPayoutsOnce(): List<StaffSalaryPayout>
+
+    @Query("SELECT * FROM staff_salary_payouts WHERE employeeId = :employeeId")
+    suspend fun getPayoutsForEmployeeOnce(employeeId: Long): List<StaffSalaryPayout>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPayouts(payouts: List<StaffSalaryPayout>)
 }

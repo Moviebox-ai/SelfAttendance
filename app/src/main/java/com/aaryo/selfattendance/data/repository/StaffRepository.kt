@@ -31,17 +31,35 @@ class StaffRepository(context: Context) {
         staffDao.getEmployeeById(id)
     }
 
+    suspend fun getEmployeeCount(): Int = withContext(Dispatchers.IO) {
+        staffDao.getEmployeeCountOnce()
+    }
+
     suspend fun saveEmployee(employee: Employee): Long = withContext(Dispatchers.IO) {
-        if (employee.id == 0L) {
+        val savedId = if (employee.id == 0L) {
             staffDao.insertEmployee(employee)
         } else {
             staffDao.updateEmployee(employee)
             employee.id
         }
+        StaffCloudSync.syncEmployee(employee.copy(id = savedId))
+        savedId
     }
 
     suspend fun deleteEmployee(id: Long) = withContext(Dispatchers.IO) {
+        // Local FK cascade se pehle child keys collect karo taaki cloud se bhi delete ho sakein
+        val attendanceDates = staffDao.getAttendanceForEmployeeOnce(id).map { it.date }
+        val advanceIds = staffDao.getAdvancesForEmployeeOnce(id).map { it.id }
+        val payoutMonths = staffDao.getPayoutsForEmployeeOnce(id).map { it.monthYear }
+
         staffDao.deleteEmployeeById(id)
+
+        StaffCloudSync.deleteEmployeeWithChildren(
+            employeeId = id,
+            attendanceDates = attendanceDates,
+            advanceIds = advanceIds,
+            payoutMonths = payoutMonths
+        )
     }
 
     // ───────────────── Staff Attendance ─────────────────
@@ -76,7 +94,9 @@ class StaffRepository(context: Context) {
             notes = notes,
             updatedAt = System.currentTimeMillis()
         )
-        staffDao.insertOrUpdateAttendance(record)
+        val insertedId = staffDao.insertOrUpdateAttendance(record)
+        StaffCloudSync.syncAttendance(record.copy(id = insertedId))
+        insertedId
     }
 
     suspend fun markBulkAttendance(
@@ -84,7 +104,7 @@ class StaffRepository(context: Context) {
         date: String,
         status: String
     ) = withContext(Dispatchers.IO) {
-        val employees = staffDao.getAllEmployees().firstOrNull() ?: emptyList()
+        val employees = staffDao.getAllEmployeesOnce()
         val empMap = employees.associateBy { it.id }
 
         val records = employeeIds.map { empId ->
@@ -100,10 +120,12 @@ class StaffRepository(context: Context) {
             )
         }
         staffDao.insertOrUpdateAttendanceList(records)
+        StaffCloudSync.syncAttendanceBatch(records)
     }
 
     suspend fun deleteAttendance(employeeId: Long, date: String) = withContext(Dispatchers.IO) {
         staffDao.deleteAttendanceRecord(employeeId, date)
+        StaffCloudSync.deleteAttendance(employeeId, date)
     }
 
     // ───────────────── Advance Khata ─────────────────
@@ -129,16 +151,22 @@ class StaffRepository(context: Context) {
             isDeducted = false,
             createdAt = System.currentTimeMillis()
         )
-        staffDao.insertAdvance(advance)
+        val savedId = staffDao.insertAdvance(advance)
+        StaffCloudSync.syncAdvance(advance.copy(id = savedId))
+        savedId
     }
 
     suspend fun toggleAdvanceDeduction(advanceId: Long, isDeducted: Boolean, monthYear: String?) =
         withContext(Dispatchers.IO) {
             staffDao.updateAdvanceDeductionStatus(advanceId, isDeducted, monthYear)
+            staffDao.getAdvanceById(advanceId)?.let { updated ->
+                StaffCloudSync.syncAdvance(updated)
+            }
         }
 
     suspend fun deleteAdvance(advance: StaffAdvance) = withContext(Dispatchers.IO) {
         staffDao.deleteAdvance(advance)
+        StaffCloudSync.deleteAdvance(advance.id)
     }
 
     // ───────────────── Salary Calculation & Payout ─────────────────
@@ -276,11 +304,18 @@ class StaffRepository(context: Context) {
 
     suspend fun saveSalaryPayout(payout: StaffSalaryPayout): Long = withContext(Dispatchers.IO) {
         val id = staffDao.insertOrUpdatePayout(payout)
+        StaffCloudSync.syncPayout(payout.copy(id = id))
+
         if (payout.paymentStatus == StaffSalaryPayout.STATUS_PAID && payout.totalAdvancesDeducted > 0) {
-            // Mark pending advances as deducted for this month
+            // Mark pending advances as deducted for this month and sync settled advances to cloud
             val pending = staffDao.getPendingAdvancesForEmployee(payout.employeeId)
+            val settled = mutableListOf<StaffAdvance>()
             pending.forEach { adv ->
                 staffDao.updateAdvanceDeductionStatus(adv.id, true, payout.monthYear)
+                settled += adv.copy(isDeducted = true, deductionMonthYear = payout.monthYear)
+            }
+            if (settled.isNotEmpty()) {
+                StaffCloudSync.syncAdvancesBatch(settled)
             }
         }
         id

@@ -170,6 +170,9 @@ class PreferencesManager(val context: Context) {
             remove("referred_by_uid")
             remove("has_entered_referral_code")
             remove("last_referral_visit_date")
+            // Staff cloud backup / auto-restore state
+            remove("last_staff_backup_time")
+            remove("staff_restore_checked_uid")
         }.apply()
     }
 
@@ -236,6 +239,23 @@ class PreferencesManager(val context: Context) {
             val sdf = java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault())
             return sdf.format(java.util.Date(ms))
         }
+
+    // ── Business / Staff Cloud Backup ─────────────────────────────────────
+
+    /**
+     * Epoch milliseconds of the last successful Business Mode staff cloud backup.
+     * 0L means staff data has never been backed up yet.
+     */
+    var lastStaffBackupTime: Long
+        get() = prefs.getLong("last_staff_backup_time", 0L)
+        set(value) = prefs.edit().putLong("last_staff_backup_time", value).apply()
+
+    /**
+     * Firebase UID for which startup auto-restore / initial backup check has already completed.
+     */
+    var staffRestoreCheckedUid: String
+        get() = prefs.getString("staff_restore_checked_uid", "") ?: ""
+        set(value) = prefs.edit().putString("staff_restore_checked_uid", value).apply()
 
     // ── Weekly Summary Notification ───────────────────────────────────────
 

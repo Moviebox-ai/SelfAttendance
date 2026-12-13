@@ -9,23 +9,14 @@ import androidx.work.*
 import com.aaryo.selfattendance.data.local.PreferencesManager
 import com.aaryo.selfattendance.data.repository.AttendanceRepository
 import com.aaryo.selfattendance.data.repository.BackupRepository
+import com.aaryo.selfattendance.data.repository.StaffBackupRepository
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 /**
- * AutoBackupWorker — silently backs up attendance data to Firestore every week.
- *
- * Unlike [BackupReminderWorker] (which only shows a reminder notification),
- * this worker ACTUALLY performs the backup and then notifies the user that
- * their data is safe — no manual action needed.
- *
- * Policy:
- *  • Requires network (Firestore needs internet).
- *  • Skipped gracefully if user is not logged in.
- *  • Skipped if auto-backup is disabled in preferences.
- *  • Success → "✅ Aapka data safe hai!" notification.
- *  • Failure → "⚠️ Auto backup fail hua" notification so user knows to backup manually.
- *  • Saves last backup timestamp in SharedPreferences for Settings display.
+ * AutoBackupWorker — silently backs up both personal attendance and Business Mode staff data
+ * to Firestore every day when network is available.
  */
 class AutoBackupWorker(
     context: android.content.Context,
@@ -79,7 +70,6 @@ class AutoBackupWorker(
         }
 
         // Skip if notification permission is missing (Android 13+)
-        // We still return success so WorkManager doesn't treat this as a failure.
         val hasNotifPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 applicationContext, Manifest.permission.POST_NOTIFICATIONS
@@ -96,41 +86,50 @@ class AutoBackupWorker(
             null
         }
 
-        if (uid == null) {
+        if (uid.isNullOrBlank()) {
             Log.d(TAG, "No logged-in user — skipping auto backup")
-            // Not an error — user may have logged out. Return success so WorkManager
-            // keeps the periodic schedule alive for when they log back in.
             return Result.success()
         }
 
-        return try {
+        var personalError: Exception? = null
+        var staffError: Exception? = null
+
+        // 1. Personal attendance cloud backup (empty hone par staff backup skip nahi hoga)
+        try {
             val attendanceRepo = AttendanceRepository()
-            val backupRepo     = BackupRepository()
+            val backupRepo = BackupRepository()
 
             val attendanceList = attendanceRepo.getAllAttendance(uid)
-
-            if (attendanceList.isEmpty()) {
-                Log.d(TAG, "No attendance records to backup")
-                prefs.lastAutoBackupTime = System.currentTimeMillis()
-                return Result.success()
+            if (attendanceList.isNotEmpty()) {
+                backupRepo.backupAttendance(uid, attendanceList)
+                Log.d(TAG, "Personal auto backup success — ${attendanceList.size} records saved")
+            } else {
+                Log.d(TAG, "No personal attendance records to backup")
             }
-
-            // Perform the actual backup to Firestore
-            backupRepo.backupAttendance(uid, attendanceList)
-
-            // Persist last backup timestamp so Settings can show "Last backed up: ..."
-            val nowMs = System.currentTimeMillis()
-            prefs.lastAutoBackupTime = nowMs
-
-            Log.d(TAG, "Auto backup success — ${attendanceList.size} records saved")
-
-            Result.success()
-
+            prefs.lastAutoBackupTime = System.currentTimeMillis()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Auto backup failed: ${e.message}", e)
+            personalError = e
+            Log.e(TAG, "Personal auto backup failed: ${e.message}", e)
+        }
 
-            // Retry up to 3 times with exponential backoff before giving up
+        // 2. Business (Employer) Mode staff cloud backup — hamesha chalao
+        try {
+            val staffBackupRepo = StaffBackupRepository(applicationContext)
+            val staffCount = staffBackupRepo.backupAll(uid)
+            Log.d(TAG, "Staff auto backup finished — $staffCount records synced")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            staffError = e
+            Log.e(TAG, "Staff auto backup failed: ${e.message}", e)
+        }
+
+        return if (personalError != null || staffError != null) {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
+        } else {
+            Result.success()
         }
     }
 }

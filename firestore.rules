@@ -704,6 +704,154 @@ service cloud.firestore {
     }
 
     // ══════════════════════════════════════════════════════════════
+    //  STAFF BACKUP  (Business / Employer Mode cloud sync & backup)
+    //  staffBackup/{uid}                      -> meta doc + business profile
+    //  staffBackup/{uid}/employees/{id}       -> Employee records
+    //  staffBackup/{uid}/attendance/{emp_dt}  -> Daily StaffAttendance
+    //  staffBackup/{uid}/advances/{id}        -> StaffAdvance khata
+    //  staffBackup/{uid}/payouts/{emp_ym}     -> StaffSalaryPayout
+    // ══════════════════════════════════════════════════════════════
+
+    function isValidBusinessProfileMap(biz) {
+      return biz is map
+          && biz.keys().hasOnly(['name', 'owner', 'phone', 'email', 'address', 'gstin', 'currency'])
+          && (!('name' in biz)     || (biz.name is string     && biz.name.size() <= 150))
+          && (!('owner' in biz)    || (biz.owner is string    && biz.owner.size() <= 150))
+          && (!('phone' in biz)    || (biz.phone is string    && biz.phone.size() <= 40))
+          && (!('email' in biz)    || (biz.email is string    && biz.email.size() <= 200))
+          && (!('address' in biz)  || (biz.address is string  && biz.address.size() <= 400))
+          && (!('gstin' in biz)    || (biz.gstin is string    && biz.gstin.size() <= 50))
+          && (!('currency' in biz) || (biz.currency is string && biz.currency.size() <= 10));
+    }
+
+    function isValidStaffBackupMeta(uid) {
+      let data = request.resource.data;
+      return data.keys().hasOnly([
+            'uid', 'lastBackupAtMs', 'employeeCount',
+            'attendanceCount', 'advanceCount', 'payoutCount', 'business'
+          ])
+          && data.keys().hasAll(['uid', 'lastBackupAtMs'])
+          && data.uid is string
+          && data.uid == uid
+          && data.lastBackupAtMs is int
+          && data.lastBackupAtMs >= 0
+          && (!('employeeCount' in data)   || (data.employeeCount is int   && data.employeeCount >= 0))
+          && (!('attendanceCount' in data) || (data.attendanceCount is int && data.attendanceCount >= 0))
+          && (!('advanceCount' in data)    || (data.advanceCount is int    && data.advanceCount >= 0))
+          && (!('payoutCount' in data)     || (data.payoutCount is int     && data.payoutCount >= 0))
+          && (!('business' in data)        || isValidBusinessProfileMap(data.business));
+    }
+
+    function isValidStaffEmployee() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'name'])
+          && data.id is int && data.id >= 0
+          && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+          && (!('phone' in data)               || (data.phone is string && data.phone.size() <= 40))
+          && (!('designation' in data)         || (data.designation is string && data.designation.size() <= 100))
+          && (!('salaryType' in data)          || (data.salaryType is string && data.salaryType.size() <= 30))
+          && (!('baseSalary' in data)          || (data.baseSalary is number && data.baseSalary >= 0))
+          && (!('hourlyRate' in data)          || (data.hourlyRate is number && data.hourlyRate >= 0))
+          && (!('overtimeRatePerHour' in data) || (data.overtimeRatePerHour is number && data.overtimeRatePerHour >= 0))
+          && (!('shiftName' in data)           || (data.shiftName is string && data.shiftName.size() <= 100))
+          && (!('shiftStartTime' in data)      || (data.shiftStartTime is string && data.shiftStartTime.size() <= 20))
+          && (!('shiftEndTime' in data)        || (data.shiftEndTime is string && data.shiftEndTime.size() <= 20))
+          && (!('standardShiftHours' in data)  || (data.standardShiftHours is number && data.standardShiftHours >= 0 && data.standardShiftHours <= 24))
+          && (!('fixedAllowance' in data)      || (data.fixedAllowance is number && data.fixedAllowance >= 0))
+          && (!('pfDeduction' in data)         || (data.pfDeduction is number && data.pfDeduction >= 0))
+          && (!('esiDeduction' in data)        || (data.esiDeduction is number && data.esiDeduction >= 0))
+          && (!('joiningDate' in data)         || (data.joiningDate is string && data.joiningDate.size() <= 30))
+          && (!('isActive' in data)            || data.isActive is bool)
+          && (!('notes' in data)               || (data.notes is string && data.notes.size() <= 1000))
+          && (!('createdAt' in data)           || (data.createdAt is int && data.createdAt >= 0));
+    }
+
+    function isValidStaffAttendance() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['employeeId', 'date', 'status'])
+          && (!('id' in data)            || (data.id is int && data.id >= 0))
+          && data.employeeId is int && data.employeeId > 0
+          && data.date is string && isValidDateFormat(data.date)
+          && data.status is string && data.status.size() >= 1 && data.status.size() <= 40
+          && (!('shiftName' in data)     || (data.shiftName is string && data.shiftName.size() <= 100))
+          && (!('checkInTime' in data)   || data.checkInTime == null || (data.checkInTime is string && data.checkInTime.size() <= 30))
+          && (!('checkOutTime' in data)  || data.checkOutTime == null || (data.checkOutTime is string && data.checkOutTime.size() <= 30))
+          && (!('overtimeHours' in data) || (data.overtimeHours is number && data.overtimeHours >= 0 && data.overtimeHours <= 24))
+          && (!('notes' in data)         || (data.notes is string && data.notes.size() <= 1000))
+          && (!('updatedAt' in data)     || (data.updatedAt is int && data.updatedAt >= 0));
+    }
+
+    function isValidStaffAdvance() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['id', 'employeeId', 'amount', 'date'])
+          && data.id is int && data.id >= 0
+          && data.employeeId is int && data.employeeId > 0
+          && data.amount is number && data.amount >= 0
+          && data.date is string && isValidDateFormat(data.date)
+          && (!('reason' in data)             || (data.reason is string && data.reason.size() <= 500))
+          && (!('isDeducted' in data)         || data.isDeducted is bool)
+          && (!('deductionMonthYear' in data) || data.deductionMonthYear == null || (data.deductionMonthYear is string && data.deductionMonthYear.size() <= 20))
+          && (!('createdAt' in data)          || (data.createdAt is int && data.createdAt >= 0));
+    }
+
+    function isValidStaffPayout() {
+      let data = request.resource.data;
+      return data.keys().hasAll(['employeeId', 'monthYear'])
+          && (!('id' in data)                    || (data.id is int && data.id >= 0))
+          && data.employeeId is int && data.employeeId > 0
+          && data.monthYear is string && data.monthYear.size() >= 1 && data.monthYear.size() <= 20
+          && (!('totalPresentDays' in data)      || (data.totalPresentDays is number && data.totalPresentDays >= 0))
+          && (!('totalHalfDays' in data)         || (data.totalHalfDays is number && data.totalHalfDays >= 0))
+          && (!('totalAbsentDays' in data)       || (data.totalAbsentDays is number && data.totalAbsentDays >= 0))
+          && (!('totalPaidLeaveDays' in data)    || (data.totalPaidLeaveDays is number && data.totalPaidLeaveDays >= 0))
+          && (!('totalOvertimeHours' in data)    || (data.totalOvertimeHours is number && data.totalOvertimeHours >= 0))
+          && (!('totalOvertimePay' in data)      || (data.totalOvertimePay is number && data.totalOvertimePay >= 0))
+          && (!('allowance' in data)             || (data.allowance is number && data.allowance >= 0))
+          && (!('grossSalary' in data)           || (data.grossSalary is number && data.grossSalary >= 0))
+          && (!('totalAdvancesDeducted' in data) || (data.totalAdvancesDeducted is number && data.totalAdvancesDeducted >= 0))
+          && (!('bonus' in data)                 || (data.bonus is number && data.bonus >= 0))
+          && (!('otherDeductions' in data)       || (data.otherDeductions is number && data.otherDeductions >= 0))
+          && (!('netPayable' in data)            || (data.netPayable is number && data.netPayable >= 0))
+          && (!('paidAmount' in data)            || (data.paidAmount is number && data.paidAmount >= 0))
+          && (!('paymentStatus' in data)         || (data.paymentStatus is string && data.paymentStatus.size() <= 30))
+          && (!('paymentDate' in data)           || data.paymentDate == null || (data.paymentDate is string && data.paymentDate.size() <= 30))
+          && (!('paymentMode' in data)           || (data.paymentMode is string && data.paymentMode.size() <= 40))
+          && (!('notes' in data)                 || (data.notes is string && data.notes.size() <= 1000))
+          && (!('updatedAt' in data)             || (data.updatedAt is int && data.updatedAt >= 0));
+    }
+
+    match /staffBackup/{uid} {
+
+      allow read:           if isActiveOwner(uid) || isAdmin();
+      allow create, update: if (isActiveOwner(uid) || isAdmin()) && isValidStaffBackupMeta(uid);
+      allow delete:         if isActiveOwner(uid) || isAdmin();
+
+      match /employees/{empId} {
+        allow read:           if isActiveOwner(uid) || isAdmin();
+        allow create, update: if (isActiveOwner(uid) || isAdmin()) && isValidStaffEmployee();
+        allow delete:         if isActiveOwner(uid) || isAdmin();
+      }
+
+      match /attendance/{attId} {
+        allow read:           if isActiveOwner(uid) || isAdmin();
+        allow create, update: if (isActiveOwner(uid) || isAdmin()) && isValidStaffAttendance();
+        allow delete:         if isActiveOwner(uid) || isAdmin();
+      }
+
+      match /advances/{advId} {
+        allow read:           if isActiveOwner(uid) || isAdmin();
+        allow create, update: if (isActiveOwner(uid) || isAdmin()) && isValidStaffAdvance();
+        allow delete:         if isActiveOwner(uid) || isAdmin();
+      }
+
+      match /payouts/{payoutId} {
+        allow read:           if isActiveOwner(uid) || isAdmin();
+        allow create, update: if (isActiveOwner(uid) || isAdmin()) && isValidStaffPayout();
+        allow delete:         if isActiveOwner(uid) || isAdmin();
+      }
+    }
+
+    // ══════════════════════════════════════════════════════════════
     //  CATCH-ALL  (deny everything else)
     // ══════════════════════════════════════════════════════════════
 

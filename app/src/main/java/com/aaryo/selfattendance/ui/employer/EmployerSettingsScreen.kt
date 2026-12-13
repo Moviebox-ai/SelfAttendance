@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -41,10 +42,10 @@ import com.aaryo.selfattendance.billing.BusinessTrialManager
 import com.aaryo.selfattendance.data.local.PreferencesManager
 import com.aaryo.selfattendance.notifications.AppNotificationManager
 import com.aaryo.selfattendance.notifications.ReminderScheduler
-import com.aaryo.selfattendance.security.RateLimiter
 import com.aaryo.selfattendance.ui.navigation.Routes
 import com.google.firebase.auth.FirebaseAuth
-import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private val RoyalBlue = Color(0xFF2563EB)
@@ -81,6 +82,8 @@ fun EmployerSettingsScreen(
     val businessAddress by viewModel.businessAddress.collectAsState()
     val businessGstin by viewModel.businessGstin.collectAsState()
     val businessCurrency by viewModel.businessCurrency.collectAsState()
+    val isBackingUp by viewModel.isBackingUp.collectAsState()
+    val lastBackupTime by viewModel.lastBackupTime.collectAsState()
 
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -89,9 +92,17 @@ fun EmployerSettingsScreen(
     var reminderHour by remember { mutableIntStateOf(prefs.reminderHour) }
     var reminderMinute by remember { mutableIntStateOf(prefs.reminderMinute) }
     var showBackupSuccessDialog by remember { mutableStateOf(false) }
+    var showRestoreConfirmDialog by remember { mutableStateOf(false) }
+
+    val formattedLastBackup = remember(lastBackupTime) {
+        if (lastBackupTime <= 0L) {
+            "Never"
+        } else {
+            SimpleDateFormat("d MMM yyyy, h:mm a", Locale.getDefault()).format(Date(lastBackupTime))
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(viewModel.snackBarMessage) {
         viewModel.snackBarMessage.collect { msg ->
@@ -697,31 +708,62 @@ fun EmployerSettingsScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "Staff records and advances backed up safely",
+                                    text = "Staff records, attendance, khata & payroll synced to cloud",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Last backup: $formattedLastBackup",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (lastBackupTime > 0L) EmeraldGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp)
                                 )
                             }
                         }
 
-                        OutlinedButton(
+                        Button(
                             onClick = {
-                                val backupCheck = RateLimiter.checkAndConsume(RateLimiter.Action.EMPLOYER_BACKUP_SYNC)
-                                if (backupCheck is RateLimiter.Result.Blocked) {
-                                    coroutineScope.launch {
-                                        snackbarHostState.showSnackbar(backupCheck.userMessage)
+                                viewModel.backupNow(
+                                    onSuccess = {
+                                        ReminderScheduler.scheduleAutoBackup(context)
+                                        showBackupSuccessDialog = true
                                     }
-                                    return@OutlinedButton
-                                }
-                                ReminderScheduler.scheduleAutoBackup(context)
-                                showBackupSuccessDialog = true
+                                )
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !isBackingUp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("employer_backup_now_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldGreen)
+                        ) {
+                            if (isBackingUp) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Syncing with Cloud...", fontWeight = FontWeight.SemiBold)
+                            } else {
+                                Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Sync & Back Up Now", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { showRestoreConfirmDialog = true },
+                            enabled = !isBackingUp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("employer_restore_cloud_button"),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Sync & Back Up Now")
+                            Text("Restore from Cloud", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1027,11 +1069,58 @@ fun EmployerSettingsScreen(
             },
             title = { Text("Backup Synchronized", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Your business attendance and staff records are securely backed up.")
+                Text("Your business profile, staff list, attendance, advance khata, and payroll records are securely backed up to the cloud.")
             },
             confirmButton = {
                 TextButton(onClick = { showBackupSuccessDialog = false }) {
                     Text("OK")
+                }
+            }
+        )
+    }
+
+    // ── Restore from Cloud Confirmation Dialog ───────────────────────────────
+    if (showRestoreConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showRestoreConfirmDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.CloudDownload,
+                    contentDescription = null,
+                    tint = AmberGold,
+                    modifier = Modifier.size(36.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Restore from Cloud?",
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            },
+            text = {
+                Text(
+                    text = "Warning: Is device ka current local staff data (staff list, attendance, advance khata aur payroll) cloud backup se replace ho jayega. Kya aap continue karna chahte hain?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRestoreConfirmDialog = false
+                        viewModel.restoreNow()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RoyalBlue),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("employer_restore_confirm_button")
+                ) {
+                    Text("Restore Now", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreConfirmDialog = false }) {
+                    Text("Cancel")
                 }
             }
         )
