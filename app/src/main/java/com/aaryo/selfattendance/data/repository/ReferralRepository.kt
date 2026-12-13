@@ -88,8 +88,20 @@ object ReferralRepository {
                 .set(data, SetOptions.merge()).await()
             Log.d(TAG, "Referral linked: referrer=$referrerUid, referred=$myUid")
 
-            // Note: referral_leaderboard/{uid} is strictly owner-write in firestore.rules;
-            // each referrer syncs their own leaderboard doc via syncMyLeaderboardStats().
+            // Increment referrer's leaderboard referralCount (authorized by isReferredBy(docId) in firestore.rules)
+            try {
+                db.collection("referral_leaderboard").document(referrerUid)
+                    .set(
+                        mapOf(
+                            "uid" to referrerUid,
+                            "referralCount" to FieldValue.increment(1),
+                            "updatedAt" to System.currentTimeMillis()
+                        ),
+                        SetOptions.merge()
+                    ).await()
+            } catch (e: Exception) {
+                Log.e(TAG, "Leaderboard increment failed for $referrerUid: ${e.message}", e)
+            }
             true
         } catch (e: Exception) {
             Log.e(TAG, "linkReferral failed: ${e.message}")

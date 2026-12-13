@@ -446,7 +446,8 @@ service cloud.firestore {
 
     match /attendance/{uid} {
 
-      allow read, write: if false;
+      allow read, create, update: if false;
+      allow delete: if isOwner(uid) || isAdmin();
 
       match /days/{date} {
         allow read:   if isActiveOwner(uid) || isAdmin();
@@ -478,7 +479,8 @@ service cloud.firestore {
 
     match /backup/{uid} {
 
-      allow read, write: if false;
+      allow read, create, update: if false;
+      allow delete: if isOwner(uid) || isAdmin();
 
       match /days/{date} {
         allow read:           if isActiveOwner(uid) || isAdmin();
@@ -493,17 +495,36 @@ service cloud.firestore {
 
     match /referrals/{referralId} {
 
-      allow read: if isAdmin() || isOwner(referralId);
+      allow read: if isAdmin() || isOwner(referralId)
+          || (isActiveUser() && resource.data.referrerId == currentUid());
 
       allow create: if isActiveUser()
           && isValidReferral()
           && referralId == currentUid()
           && request.resource.data.referrerId != currentUid();
 
-      allow update: if isAdmin()
-          && request.resource.data.referrerId == resource.data.referrerId;
+      allow update:
+          if (isAdmin()
+              && request.resource.data.referrerId == resource.data.referrerId)
+          // referee: sirf apna daily-visit streak
+          || (isActiveOwner(referralId)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['lastVisitDate', 'consecutiveDays'])
+              && request.resource.data.lastVisitDate is string
+              && request.resource.data.consecutiveDays is int
+              && request.resource.data.consecutiveDays >= 1
+              && request.resource.data.consecutiveDays
+                   <= resource.data.get('consecutiveDays', 0) + 1)
+          // referrer: reward collect (5 din streak ke baad, ek hi baar)
+          || (isActiveUser()
+              && resource.data.referrerId == currentUid()
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['rewardPaid'])
+              && resource.data.get('rewardPaid', false) == false
+              && request.resource.data.rewardPaid == true
+              && resource.data.get('consecutiveDays', 0) >= 5);
 
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || isOwner(referralId);
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -511,15 +532,16 @@ service cloud.firestore {
     // ══════════════════════════════════════════════════════════════
 
     match /referralCodes/{code} {
-
       allow read: if isActiveUser();
-
-      allow create, update: if isActiveOwner(get(/databases/$(database)/documents/referralCodes/$(code)).data.uid)
-          || (isActiveUser()
-              && request.resource.data.keys().hasAll(['uid'])
-              && request.resource.data.uid == currentUid());
-
-      allow delete: if isAdmin();
+      allow create: if isActiveUser()
+          && request.resource.data.keys().hasOnly(['uid'])
+          && request.resource.data.uid == currentUid();
+      allow update: if isActiveUser()
+          && resource.data.uid == currentUid()
+          && request.resource.data.keys().hasOnly(['uid'])
+          && request.resource.data.uid == currentUid();
+      allow delete: if isAdmin()
+          || (isAuthenticated() && resource.data.uid == currentUid());
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -632,14 +654,9 @@ service cloud.firestore {
 
     match /businessTrials/{docId} {
 
-      // Owner-only read: prevents any authenticated user from enumerating
-      // or reading other users' emails/device fingerprints/trial dates.
-      // Cross-account & reinstall anti-reset (dev_{fp} / email_{hash}) is
-      // enforced server-side by the verifyUserTrial Cloud Function (Admin SDK).
-      allow get: if isAdmin()
-          || (isActiveUser()
-              && (docId == currentUid()
-                  || (resource != null && resource.data.uid == currentUid())));
+      // Single-doc get allowed for active users until all live clients migrate
+      // to the verifyUserTrial Cloud Function; bulk list remains admin-only.
+      allow get:  if isActiveUser();
       allow list: if isAdmin();
 
       // Only allowed while the document does NOT already exist — Firestore
@@ -885,10 +902,39 @@ service cloud.firestore {
           && data.updatedAt is number && data.updatedAt >= 0;
     }
 
+    function isReferredBy(referrerUid) {
+      return exists(/databases/$(database)/documents/referrals/$(currentUid()))
+          && get(/databases/$(database)/documents/referrals/$(currentUid())).data.referrerId == referrerUid;
+    }
+
     match /referral_leaderboard/{docId} {
-      allow read:           if isActiveUser();
-      allow create, update: if isActiveOwner(docId) && isValidReferralLeaderboard(docId);
-      allow delete:         if isAdmin();
+      allow read: if isActiveUser();
+
+      allow create: if (isActiveOwner(docId) && isValidReferralLeaderboard(docId))
+          || (isActiveUser() && isReferredBy(docId)
+              && request.resource.data.keys().hasOnly(['uid', 'referralCount', 'updatedAt'])
+              && request.resource.data.uid == docId
+              && request.resource.data.referralCount == 1
+              && request.resource.data.updatedAt is number);
+
+      allow update: if (isActiveOwner(docId) && isValidReferralLeaderboard(docId))
+          || (isActiveUser() && isReferredBy(docId)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['referralCount', 'updatedAt'])
+              && request.resource.data.referralCount
+                   == resource.data.get('referralCount', 0) + 1);
+
+      allow delete: if isAdmin() || isOwner(docId);
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //  FRAUD AUDIT LOGS
+    // ══════════════════════════════════════════════════════════════
+
+    match /fraudAuditLogs/{docId} {
+      allow read:   if isAdmin();
+      allow create: if isAdmin();
+      allow update, delete: if false;
     }
 
     // ══════════════════════════════════════════════════════════════
