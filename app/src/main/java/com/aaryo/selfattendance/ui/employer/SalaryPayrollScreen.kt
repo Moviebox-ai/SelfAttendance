@@ -23,8 +23,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.testTag
 import com.aaryo.selfattendance.data.model.Employee
 import com.aaryo.selfattendance.data.model.StaffSalaryPayout
+import com.aaryo.selfattendance.utils.StaffMonthlyAttendancePdfGenerator
 import com.aaryo.selfattendance.utils.StaffReportGenerator
 import kotlinx.coroutines.launch
 import java.time.YearMonth
@@ -186,10 +190,9 @@ fun SalaryPayrollScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "Staff Payroll List (${employees.size})",
@@ -197,8 +200,35 @@ fun SalaryPayrollScreen(
                     fontWeight = FontWeight.Bold
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = {
+                            scope.launch {
+                                val monthAtt = viewModel.getAllMonthAttendance(selectedMonth)
+                                StaffMonthlyAttendancePdfGenerator.exportAllStaffMonthlyAttendancePdf(
+                                    context = context,
+                                    businessName = businessName,
+                                    monthYear = selectedMonth,
+                                    employees = employees,
+                                    monthAttendance = monthAtt,
+                                    action = StaffMonthlyAttendancePdfGenerator.ExportAction.SHARE
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("payroll_attendance_pdf_button")
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Attendance PDF", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
                         onClick = {
                             StaffReportGenerator.generateCompanyPayrollPdf(
                                 context = context,
@@ -208,13 +238,14 @@ fun SalaryPayrollScreen(
                                 payouts = calculatedPayouts
                             )
                         },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text("Master PDF", fontSize = 12.sp)
                     }
-                    TextButton(
+                    OutlinedButton(
                         onClick = {
                             StaffReportGenerator.exportStaffMonthlyReportCsv(
                                 context = context,
@@ -224,10 +255,11 @@ fun SalaryPayrollScreen(
                                 payouts = calculatedPayouts
                             )
                         },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text("Excel / CSV", fontSize = 12.sp)
                     }
                 }

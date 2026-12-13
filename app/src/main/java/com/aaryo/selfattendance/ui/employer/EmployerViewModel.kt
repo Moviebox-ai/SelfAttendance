@@ -304,6 +304,10 @@ class EmployerViewModel(application: Application) : AndroidViewModel(application
         return repository.getAttendanceForEmployeeMonth(employeeId, monthYear).firstOrNull() ?: emptyList()
     }
 
+    suspend fun getAllMonthAttendance(monthYear: String): List<StaffAttendance> {
+        return repository.getAllAttendanceForMonth(monthYear).firstOrNull() ?: emptyList()
+    }
+
     suspend fun getEmployeeAdvances(employeeId: Long): List<StaffAdvance> {
         return repository.getAdvancesForEmployee(employeeId).firstOrNull() ?: emptyList()
     }

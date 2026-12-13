@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -27,11 +29,14 @@ import com.aaryo.selfattendance.data.model.Employee
 import com.aaryo.selfattendance.data.model.StaffAdvance
 import com.aaryo.selfattendance.data.model.StaffAttendance
 import com.aaryo.selfattendance.data.model.StaffSalaryPayout
+import com.aaryo.selfattendance.utils.StaffMonthlyAttendancePdfGenerator
 import com.aaryo.selfattendance.utils.StaffReportGenerator
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -235,16 +240,41 @@ fun StaffDetailScreen(
                         elevation = CardDefaults.cardElevation(2.dp)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
+                            val parsedYm = remember(selectedMonth) {
+                                runCatching { YearMonth.parse(selectedMonth) }.getOrDefault(YearMonth.now())
+                            }
+                            val displayMonthTitle = remember(parsedYm) {
+                                "${parsedYm.month.getDisplayName(TextStyle.SHORT, Locale.getDefault())} ${parsedYm.year}"
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Salary Breakdown ($selectedMonth)",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.setMonth(parsedYm.minusMonths(1).format(DateTimeFormatter.ofPattern("yyyy-MM")))
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous Month", modifier = Modifier.size(18.dp))
+                                    }
+                                    Text(
+                                        text = displayMonthTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            viewModel.setMonth(parsedYm.plusMonths(1).format(DateTimeFormatter.ofPattern("yyyy-MM")))
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next Month", modifier = Modifier.size(18.dp))
+                                    }
+                                }
                                 Text(
                                     text = "₹${payout.netPayable.toInt()}",
                                     style = MaterialTheme.typography.titleLarge,
@@ -305,11 +335,39 @@ fun StaffDetailScreen(
                                     }
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("staff_detail_salary_slip_pdf_button")
                             ) {
                                 Icon(Icons.Default.PictureAsPdf, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text("Download / Share Salary Slip")
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        val attList = viewModel.getEmployeeMonthAttendance(employee.id, selectedMonth)
+                                        StaffMonthlyAttendancePdfGenerator.exportSingleStaffMonthlyAttendancePdf(
+                                            context = context,
+                                            businessName = businessName,
+                                            monthYear = selectedMonth,
+                                            employee = employee,
+                                            attendanceList = attList,
+                                            action = StaffMonthlyAttendancePdfGenerator.ExportAction.SHARE
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("staff_detail_attendance_pdf_button")
+                            ) {
+                                Icon(Icons.Default.CalendarMonth, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Download / Share Monthly Attendance PDF")
                             }
                         }
                     }

@@ -17,6 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -24,9 +28,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.aaryo.selfattendance.data.model.Employee
 import com.aaryo.selfattendance.data.model.StaffAttendance
+import com.aaryo.selfattendance.utils.StaffMonthlyAttendancePdfGenerator
+import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.format.TextStyle
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,9 +43,13 @@ fun StaffAttendanceScreen(
     navController: NavController,
     viewModel: EmployerViewModel = viewModel()
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val selectedDate by viewModel.selectedDate.collectAsState()
     val employees by viewModel.activeEmployees.collectAsState()
+    val allEmployees by viewModel.allEmployees.collectAsState()
     val attendanceList by viewModel.dateAttendance.collectAsState()
+    val businessName by viewModel.businessName.collectAsState()
 
     val attendanceMap = remember(attendanceList) {
         attendanceList.associateBy { it.employeeId }
@@ -52,6 +65,7 @@ fun StaffAttendanceScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var showOtDialogForEmp by remember { mutableStateOf<Employee?>(null) }
+    var showMonthlyPdfDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -63,6 +77,16 @@ fun StaffAttendanceScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showMonthlyPdfDialog = true },
+                        modifier = Modifier.testTag("staff_attendance_monthly_pdf_icon")
+                    ) {
+                        Icon(
+                            Icons.Default.PictureAsPdf,
+                            contentDescription = "Monthly Attendance PDF",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     IconButton(onClick = {
                         val todayStr = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"))
                         viewModel.setDate(todayStr)
@@ -138,6 +162,20 @@ fun StaffAttendanceScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { showMonthlyPdfDialog = true },
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("staff_attendance_monthly_pdf_button")
+                    ) {
+                        Icon(
+                            Icons.Default.PictureAsPdf,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Monthly PDF", fontSize = 12.sp)
+                    }
                     FilledTonalButton(
                         onClick = { viewModel.markAllPresent() },
                         shape = RoundedCornerShape(8.dp),
@@ -247,4 +285,184 @@ fun StaffAttendanceScreen(
             DatePicker(state = datePickerState)
         }
     }
+
+    if (showMonthlyPdfDialog) {
+        val reportEmployees = remember(allEmployees, employees) {
+            if (allEmployees.isNotEmpty()) allEmployees else employees
+        }
+        MonthlyAttendancePdfDialog(
+            initialMonth = YearMonth.from(parsedDate),
+            employees = reportEmployees,
+            onDismiss = { showMonthlyPdfDialog = false },
+            onExport = { targetMonth, selectedEmployee, exportAction ->
+                val monthStr = targetMonth.format(DateTimeFormatter.ofPattern("yyyy-MM"))
+                scope.launch {
+                    if (selectedEmployee == null) {
+                        val monthAtt = viewModel.getAllMonthAttendance(monthStr)
+                        StaffMonthlyAttendancePdfGenerator.exportAllStaffMonthlyAttendancePdf(
+                            context = context,
+                            businessName = businessName,
+                            monthYear = monthStr,
+                            employees = reportEmployees,
+                            monthAttendance = monthAtt,
+                            action = exportAction
+                        )
+                    } else {
+                        val empAtt = viewModel.getEmployeeMonthAttendance(selectedEmployee.id, monthStr)
+                        StaffMonthlyAttendancePdfGenerator.exportSingleStaffMonthlyAttendancePdf(
+                            context = context,
+                            businessName = businessName,
+                            monthYear = monthStr,
+                            employee = selectedEmployee,
+                            attendanceList = empAtt,
+                            action = exportAction
+                        )
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun MonthlyAttendancePdfDialog(
+    initialMonth: YearMonth,
+    employees: List<Employee>,
+    onDismiss: () -> Unit,
+    onExport: (YearMonth, Employee?, StaffMonthlyAttendancePdfGenerator.ExportAction) -> Unit
+) {
+    var selectedMonth by remember { mutableStateOf(initialMonth) }
+    // null = All Staff Monthly Register; non-null = Individual Staff Sheet
+    var selectedEmployee by remember { mutableStateOf<Employee?>(null) }
+
+    val monthLabel = remember(selectedMonth) {
+        "${selectedMonth.month.getDisplayName(TextStyle.FULL, Locale.getDefault())} ${selectedMonth.year}"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                Icons.Default.PictureAsPdf,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Monthly Attendance PDF",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Select month aur staff choose karke monthly attendance PDF download ya share karein.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                // Month Selector
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { selectedMonth = selectedMonth.minusMonths(1) }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous Month")
+                        }
+                        Text(
+                            text = monthLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(onClick = { selectedMonth = selectedMonth.plusMonths(1) }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next Month")
+                        }
+                    }
+                }
+
+                // Staff Filter Chips (All Staff vs Single Staff)
+                Text(
+                    text = "Report Type",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedEmployee == null,
+                        onClick = { selectedEmployee = null },
+                        label = { Text("All Staff (${employees.size})") },
+                        leadingIcon = if (selectedEmployee == null) {
+                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        } else null
+                    )
+                    employees.forEach { emp ->
+                        val isSel = selectedEmployee?.id == emp.id
+                        FilterChip(
+                            selected = isSel,
+                            onClick = { selectedEmployee = emp },
+                            label = { Text(emp.name) },
+                            leadingIcon = if (isSel) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            } else null
+                        )
+                    }
+                }
+
+                if (employees.isEmpty()) {
+                    Text(
+                        text = "Abhi koi staff added nahi hai. Pehle Staff add karein.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    enabled = employees.isNotEmpty(),
+                    onClick = {
+                        onExport(selectedMonth, selectedEmployee, StaffMonthlyAttendancePdfGenerator.ExportAction.VIEW)
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("monthly_pdf_view_button")
+                ) {
+                    Text("Open PDF")
+                }
+                Button(
+                    enabled = employees.isNotEmpty(),
+                    onClick = {
+                        onExport(selectedMonth, selectedEmployee, StaffMonthlyAttendancePdfGenerator.ExportAction.SHARE)
+                        onDismiss()
+                    },
+                    modifier = Modifier.testTag("monthly_pdf_share_button")
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Share PDF")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
