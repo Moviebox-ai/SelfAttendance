@@ -63,10 +63,12 @@ fun CalendarScreen(navController: NavController) {
     val calendarViewModel: CalendarViewModel = viewModel()
     val dashboardViewModel: DashboardViewModel = viewModel()
     val monthViewModel: MonthViewModel = viewModel()
+    val salaryReceiptViewModel: SalaryReceiptViewModel = viewModel()
 
     val attendanceMap by calendarViewModel.attendanceMap.collectAsState()
     val currentMonth by monthViewModel.selectedMonth.collectAsState()
     val dashboardState by dashboardViewModel.state.collectAsState()
+    val salaryReceiptState by salaryReceiptViewModel.uiState.collectAsState()
 
     val context = LocalContext.current
     // locale-wrapped ContextWrapper, not the Activity instance. Use findActivity() to
@@ -82,6 +84,8 @@ fun CalendarScreen(navController: NavController) {
     var showDeleteDialog by remember { mutableStateOf(false) }
     var deleteDate by remember { mutableStateOf<String?>(null) }
 
+    var showSalaryReceivedDialog by remember { mutableStateOf(false) }
+
     // ── Attendance Present Coins ──────────────────────────────────────────────
     var attendanceCoinsEarned by remember { mutableIntStateOf(0) }
     var showAttendanceCoinDialog by remember { mutableStateOf(false) }
@@ -93,6 +97,7 @@ fun CalendarScreen(navController: NavController) {
 
     LaunchedEffect(currentMonth) {
         dashboardViewModel.setMonth(currentMonth)
+        salaryReceiptViewModel.setMonth(currentMonth)
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -101,6 +106,16 @@ fun CalendarScreen(navController: NavController) {
         val msg = saveError ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message = msg, duration = SnackbarDuration.Long)
         calendarViewModel.clearSaveError()
+    }
+    LaunchedEffect(salaryReceiptState.message) {
+        val msg = salaryReceiptState.message ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message = msg, duration = SnackbarDuration.Short)
+        salaryReceiptViewModel.clearMessage()
+    }
+    LaunchedEffect(salaryReceiptState.error) {
+        val err = salaryReceiptState.error ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(message = err, duration = SnackbarDuration.Long)
+        salaryReceiptViewModel.clearError()
     }
 
     // Scroll state for the outer Column — enables full monthly summary to be
@@ -330,47 +345,46 @@ fun CalendarScreen(navController: NavController) {
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            if (currentMonth != YearMonth.now()) {
-
-                val logs = attendanceMap.values.filter {
+            val monthLogs = remember(attendanceMap, currentMonth) {
+                attendanceMap.values.filter {
                     try {
                         YearMonth.from(LocalDate.parse(it.date)) == currentMonth
-                    } catch (e: Exception) {
+                    } catch (_: Exception) {
                         false
                     }
                 }
-
-                val present = logs.count { it.status == "PRESENT" }
-                val half = logs.count { it.status == "HALF" || it.status == "HALF_DAY" }
-                val holiday = logs.count { it.status == "HOLIDAY" }
-                val absent = logs.count { it.status == "ABSENT" }
-                val overtime = logs.sumOf { it.overtimeHours }
-
-                val profile = dashboardState.profile
-
-                val salary = SalaryCalculator.calculate(profile, logs)
-
-                val perDay  = SalaryCalculator.perDaySalary(profile.monthlySalary, profile.workingDays)
-                val perHour = SalaryCalculator.perHourSalary(
-                    profile.monthlySalary,
-                    profile.standardHours,
-                    profile.workingDays
-                )
-
-                MonthlySummaryCard(
-                    present        = present,
-                    half           = half,
-                    holiday        = holiday,
-                    absent         = absent,
-                    overtime       = overtime,
-                    salary         = salary,
-                    perDay         = perDay,
-                    perHour        = perHour,
-                    currencySymbol = currencySymbol
-                )
-
-                Spacer(modifier = Modifier.height(20.dp))
             }
+
+            val present = monthLogs.count { it.status == "PRESENT" }
+            val half = monthLogs.count { it.status == "HALF" || it.status == "HALF_DAY" }
+            val holiday = monthLogs.count { it.status == "HOLIDAY" }
+            val absent = monthLogs.count { it.status == "ABSENT" }
+            val overtime = monthLogs.sumOf { it.overtimeHours }
+
+            val profile = dashboardState.profile
+            val calculatedMonthSalary = SalaryCalculator.calculate(profile, monthLogs)
+            val perDay = SalaryCalculator.perDaySalary(profile.monthlySalary, profile.workingDays)
+            val perHour = SalaryCalculator.perHourSalary(
+                profile.monthlySalary,
+                profile.standardHours,
+                profile.workingDays
+            )
+
+            MonthlySummaryCard(
+                present               = present,
+                half                  = half,
+                holiday               = holiday,
+                absent                = absent,
+                overtime              = overtime,
+                salary                = calculatedMonthSalary,
+                perDay                = perDay,
+                perHour               = perHour,
+                currencySymbol        = currencySymbol,
+                salaryReceipt         = salaryReceiptState.receipt,
+                onSalaryReceivedClick = { showSalaryReceivedDialog = true }
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             // FIX: Remote Config guard add kiya — ads_enabled/show_native_ad ko respect karta hai
             if (RemoteConfigManager.getInstance().showNativeAd()) {
@@ -550,6 +564,49 @@ fun CalendarScreen(navController: NavController) {
                     Text(stringResource(R.string.calendar_cancel))
                 }
             }
+        )
+    }
+
+    // ---------------- SALARY RECEIVED CONFIRMATION DIALOG ----------------
+
+    if (showSalaryReceivedDialog) {
+        val dialogLogs = remember(attendanceMap, currentMonth) {
+            attendanceMap.values.filter {
+                try {
+                    YearMonth.from(LocalDate.parse(it.date)) == currentMonth
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+        val expectedSalary = SalaryCalculator.calculate(dashboardState.profile, dialogLogs)
+
+        SalaryReceivedDialog(
+            month = currentMonth,
+            expectedSalary = expectedSalary,
+            currencySymbol = currencySymbol,
+            existingReceipt = salaryReceiptState.receipt,
+            isSaving = salaryReceiptState.isSaving,
+            onDismiss = { showSalaryReceivedDialog = false },
+            onConfirm = { receivedAmount, receivedDateIso ->
+                salaryReceiptViewModel.confirmSalaryReceived(
+                    month = currentMonth.monthValue,
+                    year = currentMonth.year,
+                    expectedSalary = expectedSalary,
+                    receivedAmount = receivedAmount,
+                    receivedDate = receivedDateIso,
+                    onConfirmed = { showSalaryReceivedDialog = false }
+                )
+            },
+            onRemoveReceipt = if (salaryReceiptState.isReceived) {
+                {
+                    salaryReceiptViewModel.removeSalaryReceipt(
+                        month = currentMonth.monthValue,
+                        year = currentMonth.year,
+                        onRemoved = { showSalaryReceivedDialog = false }
+                    )
+                }
+            } else null
         )
     }
 

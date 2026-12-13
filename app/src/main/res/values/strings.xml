@@ -59,6 +59,20 @@
     <string name="calendar_monthly_summary">Monthly Summary</string>
     <string name="calendar_view_holidays" translatable="false">Holidays List</string>
     <string name="calendar_public_holiday" translatable="false">Public Holiday</string>
+    <string name="salary_received_stamp_label">Received</string>
+    <string name="salary_received_mark_action">Mark Salary Received</string>
+    <string name="salary_received_edit_action">Edit</string>
+    <string name="salary_received_dialog_title">Salary Received?</string>
+    <string name="salary_received_dialog_edit_title">Update Salary Receipt</string>
+    <string name="salary_received_dialog_message">Have you received your salary for <xliff:g id="month" example="April 2026">%1$s</xliff:g>?</string>
+    <string name="salary_received_calculated_label">Calculated Salary</string>
+    <string name="salary_received_amount_label">Salary Amount</string>
+    <string name="salary_received_date_label">Received Date</string>
+    <string name="salary_received_confirm_btn">Confirm Salary Received</string>
+    <string name="salary_received_update_btn">Update Salary Received</string>
+    <string name="salary_received_unconfirm_btn">Mark as Unconfirmed</string>
+    <string name="salary_received_invalid_amount">Please enter a valid non-negative salary amount</string>
+    <string name="salary_received_summary_caption">Received <xliff:g id="amount" example="₹18,000">%1$s</xliff:g> on <xliff:g id="date" example="05 Apr 2026">%2$s</xliff:g></string>
 
     <!-- SETTINGS -->
     <string name="settings_title">Settings</string>

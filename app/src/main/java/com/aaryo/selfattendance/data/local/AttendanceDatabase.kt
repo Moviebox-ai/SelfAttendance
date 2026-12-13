@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aaryo.selfattendance.data.model.AttendanceRecord
 import com.aaryo.selfattendance.data.model.Employee
+import com.aaryo.selfattendance.data.model.SalaryReceiptEntity
 import com.aaryo.selfattendance.data.model.StaffAdvance
 import com.aaryo.selfattendance.data.model.StaffAttendance
 import com.aaryo.selfattendance.data.model.StaffSalaryPayout
@@ -18,15 +19,17 @@ import com.aaryo.selfattendance.data.model.StaffSalaryPayout
         Employee::class,
         StaffAttendance::class,
         StaffAdvance::class,
-        StaffSalaryPayout::class
+        StaffSalaryPayout::class,
+        SalaryReceiptEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AttendanceDatabase : RoomDatabase() {
 
     abstract fun attendanceDao(): AttendanceDao
     abstract fun staffDao(): StaffDao
+    abstract fun salaryReceiptDao(): SalaryReceiptDao
 
     companion object {
 
@@ -173,6 +176,39 @@ abstract class AttendanceDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Safe non-destructive migration from version 4 to version 5:
+         * - Creates `salary_receipts` table for per-month user-confirmed salary receipts
+         *   with a unique index on (userId, month, year) to prevent duplicates.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `salary_receipts` (
+                        `id` TEXT NOT NULL,
+                        `userId` TEXT NOT NULL,
+                        `month` INTEGER NOT NULL,
+                        `year` INTEGER NOT NULL,
+                        `expectedSalary` REAL NOT NULL,
+                        `receivedAmount` REAL NOT NULL,
+                        `receivedDate` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_salary_receipts_userId_month_year` ON `salary_receipts` (`userId`, `month`, `year`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_salary_receipts_userId` ON `salary_receipts` (`userId`)"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AttendanceDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -180,7 +216,7 @@ abstract class AttendanceDatabase : RoomDatabase() {
                     AttendanceDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
 
                 INSTANCE = instance
