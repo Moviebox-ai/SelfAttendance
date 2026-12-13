@@ -61,8 +61,8 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.round
 
-private val ConfirmGreenStart = Color(0xFF00C853)
-private val ConfirmGreenEnd = Color(0xFF1B8A3D)
+private val ConfirmGreenStart = Color(0xFF059669)
+private val ConfirmGreenEnd = Color(0xFF064E3B)
 private val FriendlyDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.getDefault())
 

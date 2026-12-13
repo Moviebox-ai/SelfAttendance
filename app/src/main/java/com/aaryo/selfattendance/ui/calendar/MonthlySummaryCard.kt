@@ -44,8 +44,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val SummaryEmerald = Color(0xFF00C853)
-private val SummaryEmeraldDark = Color(0xFF1B8A3D)
+private val SummaryEmerald = Color(0xFF059669)
+private val SummaryEmeraldDark = Color(0xFF065F46)
 private val ReceiptDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.getDefault())
 

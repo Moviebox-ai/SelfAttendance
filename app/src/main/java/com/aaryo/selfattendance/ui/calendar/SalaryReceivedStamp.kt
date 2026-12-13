@@ -43,10 +43,12 @@ import androidx.compose.ui.unit.sp
 import com.aaryo.selfattendance.R
 import kotlinx.coroutines.launch
 
-private val StampNeonGreen = Color(0xFF00E676)
-private val StampEmeraldMid = Color(0xFF00C853)
-private val StampEmeraldDeep = Color(0xFF1B8A3D)
-private val StampGlowColor = Color(0xFF00E676)
+private val StampEmeraldLight = Color(0xFF10B981)   // Luminous Emerald
+private val StampRoyalJade = Color(0xFF059669)      // Royal Jade
+private val StampDeepForest = Color(0xFF047857)     // Deep Luxury Emerald
+private val StampVelvetShadow = Color(0xFF064E3B)   // Velvet Pine Depth
+private val StampGlowMint = Color(0xFF34D399)       // Soft Emerald-Mint Aura
+private val StampChampagneEdge = Color(0xFFFFF7D6)  // Subtle Metallic Pearl-Gold Edge
 
 /**
  * Premium diagonal "✓ Received" stamp designed to overlay the center of
@@ -54,11 +56,11 @@ private val StampGlowColor = Color(0xFF00E676)
  *
  * Features:
  * - Diagonal -20° stamp rotation
- * - Green gradient surface with subtle top gloss highlight
- * - Crisp thin white border + layered emerald neon glow
- * - Circular white checkmark badge + bold white typography
+ * - Luxury multi-stop emerald-jade gradient with diagonal glass specular sheen
+ * - Metallic pearl-champagne gradient border + embossed inner seal hairline
+ * - Soft layered emerald-mint ambient glow & rich elevation shadow
+ * - Circular illuminated checkmark badge + crisp bold white typography
  * - One-shot spring stamp-in entrance (fade + scale + slight rotation settle)
- *   with zero distracting continuous animations
  */
 @Composable
 fun SalaryReceivedStamp(
@@ -104,7 +106,17 @@ fun SalaryReceivedStamp(
     }
 
     val stampShape = RoundedCornerShape(14.dp)
+    val innerShape = RoundedCornerShape(11.dp)
     val stampLabel = stringResource(R.string.salary_received_stamp_label)
+
+    val borderBrush = Brush.linearGradient(
+        colors = listOf(
+            Color.White.copy(alpha = 0.96f),
+            StampChampagneEdge.copy(alpha = 0.92f),
+            Color(0xFFA7F3D0).copy(alpha = 0.85f),
+            Color.White.copy(alpha = 0.96f)
+        )
+    )
 
     Box(
         modifier = modifier
@@ -116,18 +128,18 @@ fun SalaryReceivedStamp(
                 this.alpha = alpha.value
                 rotationZ = rotation.value
             }
-            // Layered emerald neon glow behind the stamp without clipping card content
+            // Refined emerald-mint ambient glow behind the stamp
             .drawBehind {
                 val gAlpha = glowAlpha.value
                 if (gAlpha > 0f) {
                     val layers = listOf(
-                        12.dp.toPx() to 0.14f * gAlpha,
-                        7.dp.toPx() to 0.24f * gAlpha,
-                        3.dp.toPx() to 0.34f * gAlpha
+                        13.dp.toPx() to 0.12f * gAlpha,
+                        8.dp.toPx() to 0.22f * gAlpha,
+                        3.5.dp.toPx() to 0.34f * gAlpha
                     )
                     layers.forEach { (spread, layerAlpha) ->
                         drawRoundRect(
-                            color = StampGlowColor.copy(alpha = layerAlpha),
+                            color = StampGlowMint.copy(alpha = layerAlpha),
                             topLeft = Offset(-spread, -spread),
                             size = Size(size.width + spread * 2f, size.height + spread * 2f),
                             cornerRadius = CornerRadius(
@@ -139,37 +151,47 @@ fun SalaryReceivedStamp(
                 }
             }
             .shadow(
-                elevation = 10.dp,
+                elevation = 12.dp,
                 shape = stampShape,
-                ambientColor = StampEmeraldMid,
-                spotColor = StampNeonGreen
+                ambientColor = StampDeepForest,
+                spotColor = StampEmeraldLight
             )
             .clip(stampShape)
+            // Rich luxury emerald-jade gradient
             .background(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        StampNeonGreen.copy(alpha = 0.94f),
-                        StampEmeraldMid.copy(alpha = 0.94f),
-                        StampEmeraldDeep.copy(alpha = 0.95f)
+                        StampEmeraldLight.copy(alpha = 0.96f),
+                        StampRoyalJade.copy(alpha = 0.96f),
+                        StampDeepForest.copy(alpha = 0.97f),
+                        StampVelvetShadow.copy(alpha = 0.97f)
                     )
                 )
             )
-            // Subtle glossy top sheen
+            // Subtle diagonal glass specular sheen
             .background(
-                brush = Brush.verticalGradient(
+                brush = Brush.linearGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.26f),
-                        Color.White.copy(alpha = 0.04f),
-                        Color.Transparent
+                        Color.White.copy(alpha = 0.28f),
+                        Color.White.copy(alpha = 0.06f),
+                        Color.Transparent,
+                        StampChampagneEdge.copy(alpha = 0.08f)
                     )
                 )
             )
             .border(
                 width = 1.75.dp,
-                color = Color.White.copy(alpha = 0.92f),
+                brush = borderBrush,
                 shape = stampShape
             )
-            .padding(horizontal = 18.dp, vertical = 9.dp),
+            .padding(3.dp)
+            // Subtle inner seal hairline for embossed luxury look
+            .border(
+                width = 0.75.dp,
+                color = Color.White.copy(alpha = 0.32f),
+                shape = innerShape
+            )
+            .padding(horizontal = 16.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -178,9 +200,17 @@ fun SalaryReceivedStamp(
         ) {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
-                    .background(Color.White.copy(alpha = 0.20f), CircleShape)
-                    .border(1.75.dp, Color.White, CircleShape),
+                    .size(23.dp)
+                    .background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.28f),
+                                StampChampagneEdge.copy(alpha = 0.14f)
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+                    .border(1.5.dp, StampChampagneEdge.copy(alpha = 0.95f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -197,11 +227,11 @@ fun SalaryReceivedStamp(
                     color = Color.White,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.6.sp,
+                    letterSpacing = 0.8.sp,
                     shadow = Shadow(
-                        color = Color(0x55003314),
+                        color = Color(0x66022C22),
                         offset = Offset(0f, 2f),
-                        blurRadius = 4f
+                        blurRadius = 5f
                     )
                 )
             )
