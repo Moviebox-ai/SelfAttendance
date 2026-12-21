@@ -30,6 +30,7 @@ import com.aaryo.selfattendance.ui.christmas.ChristmasColors
 import com.aaryo.selfattendance.ui.christmas.ChristmasDecorationState
 import com.aaryo.selfattendance.ui.christmas.ChristmasFairyLightsGarland
 import com.aaryo.selfattendance.ui.christmas.ChristmasSnowfallOverlay
+import com.aaryo.selfattendance.ui.christmas.SantaSleighOverlay
 import com.aaryo.selfattendance.ui.dashboard.DashboardScreen
 import com.aaryo.selfattendance.ui.profile.EditProfileScreen
 import com.aaryo.selfattendance.ui.rewards.RewardsScreen
@@ -165,6 +166,13 @@ fun MainScreen(
         if (isChristmasActive) {
             ChristmasSnowfallOverlay(
                 modifier = Modifier.fillMaxSize(),
+                isDarkTheme = isDarkTheme
+            )
+            SantaSleighOverlay(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+                topOffsetDp = 26f,
                 isDarkTheme = isDarkTheme
             )
             ChristmasFairyLightsGarland(
