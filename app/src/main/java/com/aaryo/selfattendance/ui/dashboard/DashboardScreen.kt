@@ -24,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -32,7 +33,12 @@ import com.aaryo.selfattendance.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aaryo.selfattendance.ui.christmas.ChristmasAvatarBadge
+import com.aaryo.selfattendance.ui.christmas.ChristmasColors
+import com.aaryo.selfattendance.ui.christmas.ChristmasDecorationState
+import com.aaryo.selfattendance.ui.christmas.MerryChristmasBadge
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.aaryo.selfattendance.ads.AdsController
@@ -79,6 +85,8 @@ fun DashboardScreen(navController: NavController) {
     )
 
     val greeting = remember { getGreeting(context) }
+    remember(context) { ChristmasDecorationState.init(context); true }
+    val isChristmasActive by ChristmasDecorationState.isEnabled.collectAsStateWithLifecycle()
 
     // ── Daily Login Coins ─────────────────────────────────────────────────────
     val prefs = remember { PreferencesManager(context) }
@@ -208,6 +216,11 @@ fun DashboardScreen(navController: NavController) {
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                     )
+
+                    if (isChristmasActive) {
+                        Spacer(Modifier.height(6.dp))
+                        MerryChristmasBadge()
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -246,26 +259,40 @@ fun DashboardScreen(navController: NavController) {
                             ?.first()
                             ?.uppercase() ?: "U"
 
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                            )
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                                CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isChristmasActive) {
+                                        ChristmasColors.Gold.copy(alpha = 0.7f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                                    },
+                                    CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
 
-                        Text(
-                            text = initial.toString(),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                            Text(
+                                text = initial.toString(),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        if (isChristmasActive) {
+                            ChristmasAvatarBadge(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 4.dp, y = (-4).dp)
+                            )
+                        }
                     }
 
                     Spacer(Modifier.width(6.dp))
@@ -295,9 +322,35 @@ fun DashboardScreen(navController: NavController) {
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
+                border = if (isChristmasActive) {
+                    androidx.compose.foundation.BorderStroke(
+                        1.4.dp,
+                        Brush.linearGradient(
+                            colors = listOf(
+                                ChristmasColors.Ruby.copy(alpha = 0.65f),
+                                ChristmasColors.GoldBright.copy(alpha = 0.8f),
+                                ChristmasColors.Pine.copy(alpha = 0.55f)
+                            )
+                        )
+                    )
+                } else {
+                    null
+                },
                 elevation = CardDefaults.cardElevation(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    if (isChristmasActive) {
+                        Text(
+                            text = "❄",
+                            fontSize = 15.sp,
+                            color = ChristmasColors.Gold.copy(alpha = 0.85f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 12.dp)
+                        )
+                    }
 
                 Row(
                     modifier = Modifier
@@ -356,6 +409,7 @@ fun DashboardScreen(navController: NavController) {
                             modifier = Modifier.size(26.dp)
                         )
                     }
+                }
                 }
             }
 

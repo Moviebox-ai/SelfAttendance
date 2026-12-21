@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Security
 import com.aaryo.selfattendance.ui.navigation.Routes
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.aaryo.selfattendance.R
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlin.random.Random
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.aaryo.selfattendance.ads.AdsController
@@ -75,6 +78,8 @@ import com.aaryo.selfattendance.security.CoinSecurityEngine
 import com.aaryo.selfattendance.security.RateLimiter
 import com.aaryo.selfattendance.data.repository.AuthRepository
 import com.aaryo.selfattendance.data.repository.ProfileRepository
+import com.aaryo.selfattendance.ui.christmas.ChristmasColors
+import com.aaryo.selfattendance.ui.christmas.ChristmasDecorationState
 import com.aaryo.selfattendance.ui.theme.AppTheme
 import com.aaryo.selfattendance.utils.CurrencyManager
 import com.aaryo.selfattendance.utils.PdfExporter
@@ -97,6 +102,8 @@ fun SettingsScreen(navController: NavController) {
     val remoteConfig     = remember { RemoteConfigManager.getInstance() }
     val backupViewModel  : BackupViewModel = viewModel()
     val prefManager      = remember { PreferencesManager(context) }
+    remember(context) { ChristmasDecorationState.init(context); true }
+    val christmasModeEnabled by ChristmasDecorationState.isEnabled.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope             = rememberCoroutineScope()
     val authRepository   = remember { AuthRepository() }
@@ -830,6 +837,30 @@ fun SettingsScreen(navController: NavController) {
                     ) {
                         showThemePicker = true
                     }
+                    Box(modifier = Modifier.testTag("christmas_mode_toggle")) {
+                        GeneralSettingsToggleRow(
+                            icon      = Icons.Default.AcUnit,
+                            iconColor = ChristmasColors.Ruby,
+                            title     = stringResource(R.string.christmas_mode_title),
+                            subtitle  = if (christmasModeEnabled) {
+                                stringResource(R.string.christmas_mode_subtitle_on)
+                            } else {
+                                stringResource(R.string.christmas_mode_subtitle_off)
+                            },
+                            checked   = christmasModeEnabled
+                        ) { checked ->
+                            ChristmasDecorationState.setManualEnabled(context, checked)
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    context.getString(
+                                        if (checked) R.string.christmas_mode_enabled
+                                        else R.string.christmas_mode_disabled
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(start = 66.dp), thickness = 0.5.dp, color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
                     GeneralSettingsRow(
                         icon        = Icons.Default.Language,
                         iconColor   = Color(0xFF00838F),
@@ -1640,15 +1671,19 @@ private fun ThemePickerDialog(
 
                 Spacer(Modifier.height(12.dp))
 
+                val isChristmasActive by ChristmasDecorationState.isEnabled.collectAsStateWithLifecycle()
+
                 LazyVerticalGrid(
                     columns               = GridCells.Fixed(3),
-                    modifier              = Modifier.height(220.dp),
+                    modifier              = Modifier.height(290.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement   = Arrangement.spacedBy(8.dp)
                 ) {
                     items(AppTheme.entries.toList()) { theme ->
                         val selected = theme == currentTheme
-                        val unlocked = prefManager.themeUnlockUntilMs(theme.prefsKey) > now
+                        val isFreeSeasonalTheme = theme == AppTheme.CHRISTMAS_RUBY &&
+                            (ChristmasDecorationState.isWithinSeason() || isChristmasActive)
+                        val unlocked = isFreeSeasonalTheme || prefManager.themeUnlockUntilMs(theme.prefsKey) > now
                         val color by animateColorAsState(
                             targetValue   = theme.primary,
                             animationSpec = tween(300),

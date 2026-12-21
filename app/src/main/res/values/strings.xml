@@ -274,4 +274,13 @@
     <string name="force_update_checking" translatable="false">Check Again</string>
     <string name="update_downloading" translatable="false">Downloading update in background…</string>
 
+    <!-- CHRISTMAS DECORATIONS -->
+    <string name="christmas_mode_title">Christmas Mode</string>
+    <string name="christmas_mode_subtitle_on">Snowfall, fairy lights &amp; festive accents active (auto-off after 2 Jan)</string>
+    <string name="christmas_mode_subtitle_off">Festive decorations turned off</string>
+    <string name="christmas_mode_enabled">Christmas decorations turned on 🎄</string>
+    <string name="christmas_mode_disabled">Christmas decorations turned off</string>
+    <string name="christmas_merry_badge">Merry Christmas!</string>
+    <string name="christmas_day_content_desc">Christmas Day, 25 December</string>
+
 </resources>

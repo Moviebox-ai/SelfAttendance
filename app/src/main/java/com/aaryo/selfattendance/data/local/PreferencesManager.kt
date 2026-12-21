@@ -446,6 +446,13 @@ class PreferencesManager(val context: Context) {
         get() = prefs.getString("last_refer_poster_shown_date", "") ?: ""
         set(value) = prefs.edit().putString("last_refer_poster_shown_date", value).apply()
 
+    // ── Seasonal Christmas Mode ───────────────────────────────────────────
+
+    /** "AUTO" (active Dec 1–Jan 2, auto-off after Jan 2), "ON", or "OFF". */
+    var christmasModeSetting: String
+        get() = prefs.getString("christmas_mode_setting", "AUTO") ?: "AUTO"
+        set(value) = prefs.edit().putString("christmas_mode_setting", value).apply()
+
     // ── In-App Review ─────────────────────────────────────────────────────
 
     /** Total count of times the user has marked attendance across all sessions. */

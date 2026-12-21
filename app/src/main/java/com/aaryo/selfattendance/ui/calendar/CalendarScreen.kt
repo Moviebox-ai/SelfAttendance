@@ -20,14 +20,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.aaryo.selfattendance.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.aaryo.selfattendance.ui.christmas.ChristmasColors
+import com.aaryo.selfattendance.ui.christmas.ChristmasDecorationState
 import androidx.navigation.NavController
 import com.aaryo.selfattendance.data.local.PreferencesManager
 import com.google.firebase.crashlytics.FirebaseCrashlytics
@@ -77,6 +83,9 @@ fun CalendarScreen(navController: NavController) {
     val currencySymbol = remember(PreferencesManager(context).selectedCurrency) { CurrencyManager.getSymbol(PreferencesManager(context).selectedCurrency) }
 
     val today = LocalDate.now()
+    remember(context) { ChristmasDecorationState.init(context); true }
+    val isChristmasActive by ChristmasDecorationState.isEnabled.collectAsStateWithLifecycle()
+    val christmasDayDesc = stringResource(R.string.christmas_day_content_desc)
 
     var showDialog by remember { mutableStateOf(false) }
     var selectedAttendance by remember { mutableStateOf<Attendance?>(null) }
@@ -255,6 +264,7 @@ fun CalendarScreen(navController: NavController) {
                                     val attendance = attendanceMap[date]
                                     val isFuture = dateObj.isAfter(today)
                                     val isToday = dateObj == today
+                                    val isChristmasDay = isChristmasActive && dateObj.monthValue == 12 && dateObj.dayOfMonth == 25
                                     val holidayInfo = HolidayManager.getHoliday(date)
 
                                     val cellColor = when (attendance?.status) {
@@ -271,6 +281,26 @@ fun CalendarScreen(navController: NavController) {
                                         else                -> MaterialTheme.colorScheme.onSurface
                                     }
 
+                                    val borderModifier = if (isChristmasDay) {
+                                        Modifier.border(
+                                            width = 1.9.dp,
+                                            brush = Brush.linearGradient(
+                                                colors = listOf(
+                                                    ChristmasColors.Ruby,
+                                                    ChristmasColors.GoldBright,
+                                                    ChristmasColors.Pine
+                                                )
+                                            ),
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                    } else {
+                                        Modifier.border(
+                                            if (isToday) 2.dp else if (holidayInfo != null && attendance == null) 1.5.dp else 1.dp,
+                                            if (isToday) MaterialTheme.colorScheme.primary else if (holidayInfo != null && attendance == null) Color(0xFF7C4DFF).copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                                            RoundedCornerShape(12.dp)
+                                        )
+                                    }
+
                                     Card(
                                         shape = RoundedCornerShape(12.dp),
                                         colors = CardDefaults.cardColors(cellColor),
@@ -278,11 +308,10 @@ fun CalendarScreen(navController: NavController) {
                                             .weight(1f)
                                             .height(44.dp)
                                             .alpha(if (isFuture) 0.4f else 1f)
-                                            .border(
-                                                if (isToday) 2.dp else if (holidayInfo != null && attendance == null) 1.5.dp else 1.dp,
-                                                if (isToday) MaterialTheme.colorScheme.primary else if (holidayInfo != null && attendance == null) Color(0xFF7C4DFF).copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
-                                                RoundedCornerShape(12.dp)
-                                            )
+                                            .then(borderModifier)
+                                            .semantics {
+                                                if (isChristmasDay) contentDescription = christmasDayDesc
+                                            }
                                             .combinedClickable(
                                                 enabled = !isFuture,
                                                 onClick = {
@@ -303,6 +332,16 @@ fun CalendarScreen(navController: NavController) {
                                             modifier = Modifier.fillMaxSize(),
                                             contentAlignment = Alignment.Center
                                         ) {
+
+                                            if (isChristmasDay) {
+                                                Text(
+                                                    text = "🎄",
+                                                    fontSize = 8.sp,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(top = 1.dp, end = 2.dp)
+                                                )
+                                            }
 
                                             Text(
                                                 text = day.toString(),

@@ -130,6 +130,23 @@ enum class AppTheme(
         splashTagline = Color(0xFF93C5FD),
         splashTrack   = Color(0xFF142040),
         splashVersion = Color(0xFF3A5A90)
+    ),
+
+    CHRISTMAS_RUBY(
+        displayName   = "Christmas Ruby",  emoji = "🎄",  description = "Festive red, pine & gold",
+        prefsKey      = "christmas_ruby",
+        primary       = Color(0xFFB91C1C),
+        primaryLight  = Color(0xFFFEE2E2),
+        bgColor       = Color(0xFFFFFDF9),
+        splashBg1     = Color(0xFF1A0708),
+        splashBg2     = Color(0xFF2B0E11),
+        splashBg3     = Color(0xFF0E291C),
+        splashAccent  = Color(0xFFDC2626),
+        splashAccent2 = Color(0xFFD97706),
+        splashGlow    = Color(0xAAB91C1C),
+        splashTagline = Color(0xFFFDE68A),
+        splashTrack   = Color(0xFF2D1215),
+        splashVersion = Color(0xFF8B5E5E)
     );
 
     companion object {
@@ -218,6 +235,19 @@ internal fun lightColorsFor(t: AppTheme) = when (t) {
         outline = Color(0xFFBFDBFE),
         error = Color(0xFFE53935), onError = Color.White
     )
+
+    AppTheme.CHRISTMAS_RUBY -> lightColorScheme(
+        primary = Color(0xFFB91C1C), onPrimary = Color.White,
+        primaryContainer = Color(0xFFFEE2E2), onPrimaryContainer = Color(0xFF450A0A),
+        secondary = Color(0xFF15803D), onSecondary = Color.White,
+        secondaryContainer = Color(0xFFDCFCE7), onSecondaryContainer = Color(0xFF052E16),
+        tertiary = Color(0xFFD97706), onTertiary = Color.White,
+        background = Color(0xFFFFFDF9), surface = Color(0xFFFFFFFF),
+        onBackground = Color(0xFF1F1616), onSurface = Color(0xFF1F1616),
+        surfaceVariant = Color(0xFFFEF2F2), onSurfaceVariant = Color(0xFF6B5353),
+        outline = Color(0xFFFECACA),
+        error = Color(0xFFDC2626), onError = Color.White
+    )
 }
 
 // ── Dark schemes ──────────────────────────────────────────────────────
@@ -281,6 +311,19 @@ internal fun darkColorsFor(t: AppTheme) = when (t) {
         background = Color(0xFF020817), surface = Color(0xFF0D1B35),
         onBackground = Color(0xFFDBEAFE), onSurface = Color(0xFFDBEAFE),
         surfaceVariant = Color(0xFF142247), onSurfaceVariant = Color(0xFF8AAACE),
+        error = Color(0xFFFF6E6E), onError = Color(0xFF690005)
+    )
+
+    AppTheme.CHRISTMAS_RUBY -> darkColorScheme(
+        primary = Color(0xFFF87171), onPrimary = Color(0xFF450A0A),
+        primaryContainer = Color(0xFF7F1D1D), onPrimaryContainer = Color(0xFFFEE2E2),
+        secondary = Color(0xFF4ADE80), onSecondary = Color(0xFF052E16),
+        secondaryContainer = Color(0xFF14532D), onSecondaryContainer = Color(0xFFDCFCE7),
+        tertiary = Color(0xFFFBBF24), onTertiary = Color(0xFF451A03),
+        background = Color(0xFF140809), surface = Color(0xFF210F11),
+        onBackground = Color(0xFFFDF2F2), onSurface = Color(0xFFFDF2F2),
+        surfaceVariant = Color(0xFF2F171A), onSurfaceVariant = Color(0xFFCBB0B0),
+        outline = Color(0xFF5C2B2E),
         error = Color(0xFFFF6E6E), onError = Color(0xFF690005)
     )
 }
