@@ -85,7 +85,14 @@ fun DashboardScreen(navController: NavController) {
     val currencySymbol = remember(prefs.selectedCurrency) { CurrencyManager.getSymbol(prefs.selectedCurrency) }
     var dailyCoinsEarned by remember { mutableIntStateOf(0) }
     var showDailyLoginDialog by remember { mutableStateOf(false) }
+    var pendingReferPoster by remember { mutableStateOf(false) }
+    var showReferPosterDialog by remember { mutableStateOf(false) }
     var isSalaryMasked by remember { mutableStateOf(prefs.isMaskSensitiveDataEnabled) }
+    val myReferralCode = remember {
+        ReferralRepository.getMyReferralCodeShort()
+            ?: FirebaseAuth.getInstance().currentUser?.uid?.take(8)?.uppercase()
+            ?: ""
+    }
 
     LaunchedEffect(Unit) {
         // syncFromFirebase() ko PEHLE await karo coins award karne se pehle.
@@ -119,6 +126,10 @@ fun DashboardScreen(navController: NavController) {
                 }
             }
         }
+        // Queue New Year referral poster popup once per day (opens cleanly after coin dialog closes)
+        if (prefs.lastReferPosterShownDate != today) {
+            pendingReferPoster = true
+        }
         // Register this user's referral code (idempotent; safe to call every day)
         scope.launch {
             try { ReferralRepository.registerReferralCode() } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
@@ -131,6 +142,15 @@ fun DashboardScreen(navController: NavController) {
                     try { ReferralRepository.recordDailyVisit() } catch (e: Exception) { FirebaseCrashlytics.getInstance().recordException(e) }
                 }
             }
+        }
+    }
+
+    // Open the poster popup once no higher-priority dialog is active
+    LaunchedEffect(pendingReferPoster, showDailyLoginDialog) {
+        if (pendingReferPoster && !showDailyLoginDialog) {
+            pendingReferPoster = false
+            prefs.lastReferPosterShownDate = LocalDate.now().toString()
+            showReferPosterDialog = true
         }
     }
 
@@ -426,7 +446,14 @@ fun DashboardScreen(navController: NavController) {
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
+
+            // Quick-reopen banner for the New Year 2027 Referral Offer Poster
+            ReferPosterBannerCard(
+                onClick = { showReferPosterDialog = true }
+            )
+
+            Spacer(Modifier.height(20.dp))
 
             // FIX: Remote Config guard add kiya — SettingsScreen ki tarah consistent rahega.
             // show_native_ad = false hone par Dashboard mein bhi native ad nahi dikhega.
@@ -453,6 +480,18 @@ fun DashboardScreen(navController: NavController) {
             coinsWon = dailyCoinsEarned,
             label    = "Daily login bonus — kal bhi aao!",
             onClaim  = { showDailyLoginDialog = false }
+        )
+    }
+
+    // ── New Year 2027 Refer Poster Popup Dialog ──────────────────────────────
+    if (showReferPosterDialog) {
+        NewYearReferPosterDialog(
+            referralCode = myReferralCode,
+            onDismiss = { showReferPosterDialog = false },
+            onOpenReferScreen = { navController.navigate(Routes.REFER_AND_EARN) },
+            onFeedback = { message ->
+                scope.launch { snackbarHostState.showSnackbar(message) }
+            }
         )
     }
 }

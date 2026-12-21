@@ -170,6 +170,7 @@ class PreferencesManager(val context: Context) {
             remove("referred_by_uid")
             remove("has_entered_referral_code")
             remove("last_referral_visit_date")
+            remove("last_refer_poster_shown_date")
             // Staff cloud backup / auto-restore state
             remove("last_staff_backup_time")
             remove("staff_restore_checked_uid")
@@ -439,6 +440,11 @@ class PreferencesManager(val context: Context) {
     var lastReferralVisitDate: String
         get() = prefs.getString("last_referral_visit_date", "") ?: ""
         set(value) = prefs.edit().putString("last_referral_visit_date", value).apply()
+
+    /** Last date (YYYY-MM-DD) when the New Year referral poster dialog was auto-shown on Dashboard. */
+    var lastReferPosterShownDate: String
+        get() = prefs.getString("last_refer_poster_shown_date", "") ?: ""
+        set(value) = prefs.edit().putString("last_refer_poster_shown_date", value).apply()
 
     // ── In-App Review ─────────────────────────────────────────────────────
 
