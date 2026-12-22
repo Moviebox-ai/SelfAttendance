@@ -55,6 +55,10 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      # ⚡ Cache Gradle dependencies (prevents repeated Maven Central downloads & 429 rate limits)
+      - name: Setup Gradle & cache dependencies
+        uses: gradle/actions/setup-gradle@v4
+
       # 🔧 Gradle permission
       - name: Grant execute permission
         run: chmod +x gradlew
@@ -118,9 +122,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew signingReport | grep SHA1 || true
 
-      # 🚀 Build Release APK + AAB
+      # 🚀 Build Release APK + AAB (with automatic retry for transient HTTP 429 / network glitches)
       - name: Build Release APK + AAB
-        run: ./gradlew assembleRelease bundleRelease --stacktrace --no-daemon
+        run: |
+          ./gradlew assembleRelease bundleRelease --stacktrace --no-daemon || {
+            echo "⚠️ First Gradle build attempt failed — waiting 20s and retrying once..."
+            sleep 20
+            ./gradlew assembleRelease bundleRelease --stacktrace --no-daemon
+          }
         env:
           GRADLE_OPTS: "-Xmx6144m -XX:MaxMetaspaceSize=1024m -XX:+UseG1GC"
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
