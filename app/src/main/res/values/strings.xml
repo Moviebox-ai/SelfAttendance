@@ -93,7 +93,7 @@
     <string name="settings_privacy">Privacy Policy</string>
     <string name="settings_terms">Terms &amp; Conditions</string>
     <string name="settings_about">About App</string>
-    <string name="settings_version">Version <xliff:g id="version" example="1.0.10">%1$s</xliff:g></string>
+    <string name="settings_version">Version <xliff:g id="version" example="1.0.11">%1$s</xliff:g></string>
     <string name="settings_rate">Rate This App</string>
     <string name="settings_refer">Refer to Friends</string>
     <string name="settings_logout">Logout</string>
