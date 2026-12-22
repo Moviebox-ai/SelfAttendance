@@ -57,7 +57,7 @@
     <string name="settings_refer">Rekomendasikan ke Teman</string>
     <string name="settings_logout">Keluar</string>
     <string name="settings_logout_subtitle">Keluar dari akun Anda</string>
-    <string name="settings_version">Versi 1.0.2</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_please_wait">Harap tunggu…</string>
     <string name="auth_login">Masuk</string>
     <string name="auth_register">Buat Akun</string>

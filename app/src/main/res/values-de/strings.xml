@@ -57,7 +57,7 @@
     <string name="settings_refer">Freunden empfehlen</string>
     <string name="settings_logout">Abmelden</string>
     <string name="settings_logout_subtitle">Von Ihrem Konto abmelden</string>
-    <string name="settings_version">Version 1.0.2</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_please_wait">Bitte warten…</string>
     <string name="auth_login">Anmelden</string>
     <string name="auth_register">Konto erstellen</string>

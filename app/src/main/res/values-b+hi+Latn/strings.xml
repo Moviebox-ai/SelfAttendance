@@ -67,7 +67,7 @@
     <string name="settings_refer">Doston ko Refer Karein</string>
     <string name="settings_logout">Logout</string>
     <string name="settings_logout_subtitle">Apne account se sign out karein</string>
-    <string name="settings_version">Version 1.0</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_please_wait">Thoda ruko…</string>
 
     <!-- AUTH -->

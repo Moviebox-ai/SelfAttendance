@@ -294,6 +294,6 @@
     <string name="new_year_share_message">🎉 Happy New Year <xliff:g id="year" example="2027">%1$d</xliff:g>! Wishing you happiness, growth, and success this year.\n\nTrack your attendance &amp; salary smartly with Self Attendance Pro: <xliff:g id="url" example="https://play.google.com/store/apps/details?id=com.aaryo.selfattendance">%2$s</xliff:g></string>
     <string name="new_year_share_message_with_code">🎉 Happy New Year <xliff:g id="year" example="2027">%1$d</xliff:g>! Wishing you happiness, growth, and success this year.\n\nJoin me on Self Attendance Pro (Use referral code: <xliff:g id="code" example="AX123456">%2$s</xliff:g>): <xliff:g id="url" example="https://play.google.com/store/apps/details?id=com.aaryo.selfattendance">%3$s</xliff:g></string>
     <string name="new_year_notif_title">🎉 Happy New Year <xliff:g id="year" example="2027">%1$d</xliff:g>!</string>
-    <string name="new_year_notif_body">Naye saal ki dher saari shubhkamnayein! Wishing you success, happiness &amp; smooth attendance all year long.</string>
+    <string name="new_year_notif_body">Wishing you a very happy New Year filled with success, happiness, and smooth attendance tracking all year long.</string>
 
 </resources>

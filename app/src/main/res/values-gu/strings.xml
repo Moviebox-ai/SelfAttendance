@@ -59,7 +59,7 @@
 
     <!-- Fallback from English (not yet translated) -->
 
-    <string name="settings_version">Version 1.0.2</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_please_wait">Please wait…</string>
     <string name="auth_login">Login</string>
     <string name="auth_register">Create Account</string>

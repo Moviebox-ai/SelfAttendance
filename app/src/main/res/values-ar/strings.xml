@@ -57,7 +57,7 @@
     <string name="settings_refer">أوصِ به لأصدقائك</string>
     <string name="settings_logout">تسجيل الخروج</string>
     <string name="settings_logout_subtitle">تسجيل الخروج من حسابك</string>
-    <string name="settings_version">الإصدار 1.0.2</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_please_wait">يرجى الانتظار…</string>
     <string name="auth_login">تسجيل الدخول</string>
     <string name="auth_register">إنشاء حساب</string>

@@ -50,7 +50,7 @@
     <string name="settings_about">About App</string>
     <string name="settings_rate">Rate This App</string>
     <string name="settings_refer">Refer to Friends</string>
-    <string name="settings_version">Version 1.0.2</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_please_wait">Please wait…</string>
     <string name="auth_login">Login</string>
     <string name="auth_register">Create Account</string>

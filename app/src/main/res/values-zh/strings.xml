@@ -57,7 +57,7 @@
     <string name="settings_refer">推荐给朋友</string>
     <string name="settings_logout">退出登录</string>
     <string name="settings_logout_subtitle">退出您的账户</string>
-    <string name="settings_version">版本 1.0.2</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_please_wait">请稍候…</string>
     <string name="auth_login">登录</string>
     <string name="auth_register">创建账户</string>

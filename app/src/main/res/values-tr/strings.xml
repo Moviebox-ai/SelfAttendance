@@ -57,7 +57,7 @@
     <string name="settings_refer">Arkadaşlara Öner</string>
     <string name="settings_logout">Çıkış Yap</string>
     <string name="settings_logout_subtitle">Hesabınızdan çıkış yapın</string>
-    <string name="settings_version">Sürüm 1.0.2</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_please_wait">Lütfen bekleyin…</string>
     <string name="auth_login">Giriş Yap</string>
     <string name="auth_register">Hesap Oluştur</string>

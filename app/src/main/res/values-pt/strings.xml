@@ -57,7 +57,7 @@
     <string name="settings_refer">Indicar para amigos</string>
     <string name="settings_logout">Sair</string>
     <string name="settings_logout_subtitle">Sair da sua conta</string>
-    <string name="settings_version">Versão 1.0.2</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_please_wait">Aguarde…</string>
     <string name="auth_login">Entrar</string>
     <string name="auth_register">Criar conta</string>
