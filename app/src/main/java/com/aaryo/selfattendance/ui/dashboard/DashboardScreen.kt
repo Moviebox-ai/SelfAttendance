@@ -145,8 +145,8 @@ fun DashboardScreen(navController: NavController) {
         if (NewYearWishHelper.shouldShowPopup(prefs)) {
             pendingNewYearWish = true
         }
-        // Queue New Year referral poster popup once per day (opens cleanly after coin & New Year wish dialogs)
-        if (prefs.lastReferPosterShownDate != today) {
+        // Queue New Year referral poster popup on every app open (once per launch, after coin & New Year wish dialogs)
+        if (ReferPosterSession.shouldShow()) {
             pendingReferPoster = true
         }
         // Register this user's referral code (idempotent; safe to call every day)
@@ -177,6 +177,7 @@ fun DashboardScreen(navController: NavController) {
     LaunchedEffect(pendingReferPoster, showDailyLoginDialog, pendingNewYearWish, showNewYearWishDialog) {
         if (pendingReferPoster && !showDailyLoginDialog && !pendingNewYearWish && !showNewYearWishDialog) {
             pendingReferPoster = false
+            ReferPosterSession.markShown()
             prefs.lastReferPosterShownDate = LocalDate.now().toString()
             showReferPosterDialog = true
         }
@@ -697,4 +698,18 @@ private fun applyIndianGrouping(digits: String): String {
     }
 
     return "$grouped,$last3"
+}
+
+/**
+ * Tracks whether the referral poster popup has already been displayed
+ * in the current app launch session so it shows every time the app opens
+ * without re-popping on tab switches, screen rotation, or after sharing.
+ */
+object ReferPosterSession {
+    @Volatile
+    private var shownThisLaunch: Boolean = false
+
+    fun shouldShow(): Boolean = !shownThisLaunch
+    fun markShown() { shownThisLaunch = true }
+    fun reset() { shownThisLaunch = false }
 }

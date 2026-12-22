@@ -87,6 +87,10 @@ import com.aaryo.selfattendance.security.BiometricGate
           installSplashScreen()
           super.onCreate(savedInstanceState)
 
+          if (savedInstanceState == null) {
+              com.aaryo.selfattendance.ui.dashboard.ReferPosterSession.reset()
+          }
+
           val initialDarkMode = PreferencesManager(this).isDarkMode
           val systemBarStyle = if (initialDarkMode) {
               SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
