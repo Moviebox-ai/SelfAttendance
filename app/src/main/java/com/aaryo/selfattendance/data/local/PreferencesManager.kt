@@ -453,6 +453,18 @@ class PreferencesManager(val context: Context) {
         get() = prefs.getString("christmas_mode_setting", "AUTO") ?: "AUTO"
         set(value) = prefs.edit().putString("christmas_mode_setting", value).apply()
 
+    // ── Annual New Year Wish (1 January only) ─────────────────────────────
+
+    /** Year (e.g. 2027) when the 1 Jan New Year wish dialog was already shown. */
+    var lastNewYearWishShownYear: Int
+        get() = prefs.getInt("last_new_year_wish_shown_year", 0)
+        set(value) = prefs.edit().putInt("last_new_year_wish_shown_year", value).apply()
+
+    /** Year (e.g. 2027) when the 1 Jan 9:00 AM New Year notification was already sent. */
+    var lastNewYearNotifShownYear: Int
+        get() = prefs.getInt("last_new_year_notif_shown_year", 0)
+        set(value) = prefs.edit().putInt("last_new_year_notif_shown_year", value).apply()
+
     // ── In-App Review ─────────────────────────────────────────────────────
 
     /** Total count of times the user has marked attendance across all sessions. */

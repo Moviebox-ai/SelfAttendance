@@ -283,4 +283,17 @@
     <string name="christmas_merry_badge">Merry Christmas!</string>
     <string name="christmas_day_content_desc">Christmas Day, 25 December</string>
 
+    <!-- NEW YEAR WISH (1 JANUARY ONLY) -->
+    <string name="new_year_badge">Happy New Year <xliff:g id="year" example="2027">%1$d</xliff:g>!</string>
+    <string name="new_year_dialog_eyebrow">NEW BEGINNINGS</string>
+    <string name="new_year_dialog_title">Happy New Year</string>
+    <string name="new_year_dialog_greeting_named">Dear <xliff:g id="name" example="Yogesh">%1$s</xliff:g>,</string>
+    <string name="new_year_dialog_message">Wishing you a joyful, successful, and prosperous year ahead — filled with great milestones and effortless attendance tracking!</string>
+    <string name="new_year_dialog_celebrate_btn">Thank You, Celebrate! 🎉</string>
+    <string name="new_year_dialog_share_btn">Share Wish</string>
+    <string name="new_year_share_message">🎉 Happy New Year <xliff:g id="year" example="2027">%1$d</xliff:g>! Wishing you happiness, growth, and success this year.\n\nTrack your attendance &amp; salary smartly with Self Attendance Pro: <xliff:g id="url" example="https://play.google.com/store/apps/details?id=com.aaryo.selfattendance">%2$s</xliff:g></string>
+    <string name="new_year_share_message_with_code">🎉 Happy New Year <xliff:g id="year" example="2027">%1$d</xliff:g>! Wishing you happiness, growth, and success this year.\n\nJoin me on Self Attendance Pro (Use referral code: <xliff:g id="code" example="AX123456">%2$s</xliff:g>): <xliff:g id="url" example="https://play.google.com/store/apps/details?id=com.aaryo.selfattendance">%3$s</xliff:g></string>
+    <string name="new_year_notif_title">🎉 Happy New Year <xliff:g id="year" example="2027">%1$d</xliff:g>!</string>
+    <string name="new_year_notif_body">Naye saal ki dher saari shubhkamnayein! Wishing you success, happiness &amp; smooth attendance all year long.</string>
+
 </resources>

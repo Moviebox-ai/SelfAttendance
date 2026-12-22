@@ -39,6 +39,9 @@ import com.aaryo.selfattendance.ui.christmas.ChristmasAvatarBadge
 import com.aaryo.selfattendance.ui.christmas.ChristmasColors
 import com.aaryo.selfattendance.ui.christmas.ChristmasDecorationState
 import com.aaryo.selfattendance.ui.christmas.MerryChristmasBadge
+import com.aaryo.selfattendance.ui.newyear.HappyNewYearBadge
+import com.aaryo.selfattendance.ui.newyear.NewYearWishDialog
+import com.aaryo.selfattendance.ui.newyear.NewYearWishHelper
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.aaryo.selfattendance.ads.AdsController
@@ -93,6 +96,10 @@ fun DashboardScreen(navController: NavController) {
     val currencySymbol = remember(prefs.selectedCurrency) { CurrencyManager.getSymbol(prefs.selectedCurrency) }
     var dailyCoinsEarned by remember { mutableIntStateOf(0) }
     var showDailyLoginDialog by remember { mutableStateOf(false) }
+    val isNewYearDay = remember { NewYearWishHelper.isNewYearDay() }
+    val currentYear = remember { NewYearWishHelper.currentYear() }
+    var pendingNewYearWish by remember { mutableStateOf(false) }
+    var showNewYearWishDialog by remember { mutableStateOf(false) }
     var pendingReferPoster by remember { mutableStateOf(false) }
     var showReferPosterDialog by remember { mutableStateOf(false) }
     var isSalaryMasked by remember { mutableStateOf(prefs.isMaskSensitiveDataEnabled) }
@@ -134,7 +141,11 @@ fun DashboardScreen(navController: NavController) {
                 }
             }
         }
-        // Queue New Year referral poster popup once per day (opens cleanly after coin dialog closes)
+        // Queue New Year wish popup strictly once per year on 1 January
+        if (NewYearWishHelper.shouldShowPopup(prefs)) {
+            pendingNewYearWish = true
+        }
+        // Queue New Year referral poster popup once per day (opens cleanly after coin & New Year wish dialogs)
         if (prefs.lastReferPosterShownDate != today) {
             pendingReferPoster = true
         }
@@ -153,9 +164,18 @@ fun DashboardScreen(navController: NavController) {
         }
     }
 
+    // Open New Year wish popup right after Daily Login coin dialog (1 January only)
+    LaunchedEffect(pendingNewYearWish, showDailyLoginDialog) {
+        if (pendingNewYearWish && !showDailyLoginDialog) {
+            pendingNewYearWish = false
+            NewYearWishHelper.markPopupShown(prefs, currentYear)
+            showNewYearWishDialog = true
+        }
+    }
+
     // Open the poster popup once no higher-priority dialog is active
-    LaunchedEffect(pendingReferPoster, showDailyLoginDialog) {
-        if (pendingReferPoster && !showDailyLoginDialog) {
+    LaunchedEffect(pendingReferPoster, showDailyLoginDialog, pendingNewYearWish, showNewYearWishDialog) {
+        if (pendingReferPoster && !showDailyLoginDialog && !pendingNewYearWish && !showNewYearWishDialog) {
             pendingReferPoster = false
             prefs.lastReferPosterShownDate = LocalDate.now().toString()
             showReferPosterDialog = true
@@ -217,7 +237,10 @@ fun DashboardScreen(navController: NavController) {
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
                     )
 
-                    if (isChristmasActive) {
+                    if (isNewYearDay) {
+                        Spacer(Modifier.height(6.dp))
+                        HappyNewYearBadge(year = currentYear)
+                    } else if (isChristmasActive) {
                         Spacer(Modifier.height(6.dp))
                         MerryChristmasBadge()
                     }
@@ -534,6 +557,22 @@ fun DashboardScreen(navController: NavController) {
             coinsWon = dailyCoinsEarned,
             label    = "Daily login bonus — kal bhi aao!",
             onClaim  = { showDailyLoginDialog = false }
+        )
+    }
+
+    // ── Annual New Year Wish Popup (1 January only) ───────────────────────────
+    if (showNewYearWishDialog) {
+        NewYearWishDialog(
+            userName = state.profile.name,
+            year = currentYear,
+            onDismiss = { showNewYearWishDialog = false },
+            onShare = {
+                NewYearWishHelper.shareNewYearWish(
+                    context = context,
+                    referralCode = myReferralCode,
+                    year = currentYear
+                )
+            }
         )
     }
 

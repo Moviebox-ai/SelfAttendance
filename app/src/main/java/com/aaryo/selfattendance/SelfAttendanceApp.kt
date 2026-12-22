@@ -233,6 +233,9 @@ class SelfAttendanceApp : Application() {
             // Silent automatic backup in background
             ReminderScheduler.scheduleAutoBackup(this)
 
+            // Annual Happy New Year wish notification (1 January 9:00 AM only)
+            com.aaryo.selfattendance.notifications.NewYearWishWorker.schedule(this)
+
             Log.d("AppInit", "Notifications initialized with 8 AM, 1:30 PM, and 6 PM schedule")
         } catch (e: Exception) {
             Log.e("AppInit", "Notification init failed", e)

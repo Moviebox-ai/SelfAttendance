@@ -29,11 +29,13 @@ object AppNotificationManager {
     private const val REMINDER_CHANNEL_ID        = "attendance_reminder_v2"
     private const val MARK_ATTENDANCE_CHANNEL_ID = "mark_attendance_v1"
     private const val AUTO_BACKUP_CHANNEL_ID     = "auto_backup_v1"
+    private const val NEW_YEAR_CHANNEL_ID        = "new_year_wish_v1"
 
     // ── Notification IDs ──────────────────────────────────────────────────
     private const val NOTIF_ID_REMINDER          = 1001
     private const val NOTIF_ID_MARK_ATTENDANCE   = 4001
     private const val NOTIF_ID_AUTO_BACKUP       = 5001
+    private const val NOTIF_ID_NEW_YEAR          = 6001
 
     // ── Deep-link extras ──────────────────────────────────────────────────
     private const val EXTRA_OPEN_SCREEN          = "open_screen"
@@ -84,9 +86,20 @@ object AppNotificationManager {
             setShowBadge(false)
         }
 
+        val newYearChannel = NotificationChannel(
+            NEW_YEAR_CHANNEL_ID,
+            "Special Occasions & Wishes",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Annual festive greetings such as Happy New Year wishes"
+            enableVibration(true)
+            setShowBadge(true)
+        }
+
         manager.createNotificationChannel(reminderChannel)
         manager.createNotificationChannel(markAttendanceChannel)
         manager.createNotificationChannel(autoBackupChannel)
+        manager.createNotificationChannel(newYearChannel)
     }
 
     // ── Mark Attendance Notification (→ Dashboard) ────────────────────────
@@ -258,6 +271,34 @@ object AppNotificationManager {
             .build()
 
         NotificationManagerCompat.from(context).notify(NOTIF_ID_MARK_ATTENDANCE + 200, notification)
+    }
+
+    // ── Annual New Year Wish Notification (1 January only) ────────────────
+
+    fun showNewYearWishNotification(context: Context, year: Int) {
+        if (!hasNotificationPermission(context)) return
+
+        val title = context.getString(R.string.new_year_notif_title, year)
+        val body = context.getString(R.string.new_year_notif_body)
+        val pendingIntent = buildPendingIntent(context, SCREEN_DASHBOARD, 601)
+
+        val notification = NotificationCompat.Builder(context, NEW_YEAR_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ContextCompat.getColor(context, R.color.primary))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText(body)
+                    .setBigContentTitle(title)
+            )
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+
+        NotificationManagerCompat.from(context).notify(NOTIF_ID_NEW_YEAR, notification)
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
