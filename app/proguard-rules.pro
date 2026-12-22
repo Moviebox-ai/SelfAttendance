@@ -4,7 +4,6 @@
 # ═══════════════════════════════════════════════════════════
 
 # R8 Optimizations & Anti-Decompilation Obfuscation
--optimizationpasses 5
 -allowaccessmodification
 -repackageclasses ''
 -overloadaggressively

@@ -104,7 +104,7 @@ import com.aaryo.selfattendance.security.BiometricGate
               statusBarStyle = systemBarStyle,
               navigationBarStyle = systemBarStyle
           )
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
               window.isNavigationBarContrastEnforced = false
           }
 

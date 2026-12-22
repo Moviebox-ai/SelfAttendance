@@ -57,7 +57,7 @@ fun SelfAttendanceTheme(
                     statusBarStyle = barStyle,
                     navigationBarStyle = barStyle
                 )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     activity.window.isNavigationBarContrastEnforced = false
                 }
             } else {
