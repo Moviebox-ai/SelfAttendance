@@ -1018,4 +1018,29 @@ object AdsController {
             onResult(result)
         }
     }
+
+    /**
+     * Releases cached ad memory and pauses background health-check polling when
+     * the UI is hidden or the OS reports memory pressure (Android vitals P90 compliance).
+     */
+    fun onTrimMemory(level: Int) {
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            handler.removeCallbacks(nativeHealthRunnable)
+            nativeHealthStarted = false
+        }
+        val underPressure =
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        if (underPressure) {
+            handler.post {
+                nativeAd?.destroy()
+                nativeAd = null
+                nativeLoadTime = 0L
+                pendingNativeAdLoader = null
+                isLoadingNative = false
+                Log.d(TAG, "Trimmed cached native ad due to memory pressure (level=$level)")
+            }
+        }
+    }
 }

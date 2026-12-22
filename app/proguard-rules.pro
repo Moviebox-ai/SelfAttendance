@@ -37,17 +37,13 @@
 }
 
 # ── AdMob / Ads ─────────────────────────────────────────
-# Official Google Mobile Ads R8 guidelines: keep public interfaces, do not keep entire internal packages
--keep public class com.google.android.gms.ads.** {
-    public *;
-}
--keep public class com.google.ads.** {
-    public *;
-}
+# Play Services Ads ships its own official consumer R8 rules in its AAR.
+# Avoiding blanket `-keep ** { public *; }` allows R8 to strip unused SDK code
+# and hit Google Play's >=25% DEX optimization threshold.
 -dontwarn com.google.android.gms.ads.**
+-dontwarn com.google.ads.**
 
-# UMP Consent SDK (Play flavor; dontwarn covers Amazon where it is absent)
--keep class com.google.android.ump.** { *; }
+# UMP Consent SDK (ships official consumer rules)
 -dontwarn com.google.android.ump.**
 
 # ── Play Core (play flavor only) ─────────────────────────
@@ -73,16 +69,15 @@
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 -dontwarn kotlinx.coroutines.**
 
-# ── Lottie ───────────────────────────────────────────────
--keep class com.airbnb.lottie.** { *; }
+# ── Lottie (ships official consumer rules in AAR) ────────
 -dontwarn com.airbnb.lottie.**
 
-# ── Billing (play flavor only) ───────────────────────────
--keep class com.android.billingclient.** { *; }
+# ── Billing (ships official consumer rules in AAR) ───────
 -dontwarn com.android.billingclient.**
 
-# ── Security Crypto ──────────────────────────────────────
--keep class androidx.security.crypto.** { *; }
+# ── Security Crypto (ships official consumer rules in AAR) ──
+-dontwarn androidx.security.crypto.**
+-dontwarn com.google.crypto.tink.**
 
 # ── General Android ─────────────────────────────────────
 -keepclassmembers class * implements android.os.Parcelable {

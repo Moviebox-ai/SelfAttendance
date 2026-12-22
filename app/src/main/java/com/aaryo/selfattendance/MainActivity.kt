@@ -279,11 +279,18 @@ import com.aaryo.selfattendance.security.BiometricGate
 
       // ── Lifecycle ─────────────────────────────────────────────────────────
 
+      @Deprecated("Required to receive Play Core startUpdateFlowForResult completion")
+      override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+          super.onActivityResult(requestCode, resultCode, data)
+          if (requestCode == InAppUpdateManager.UPDATE_REQUEST_CODE && ::updateManager.isInitialized) {
+              updateManager.onUpdateResult(resultCode)
+          }
+      }
+
       override fun onResume() {
           super.onResume()
           if (::updateManager.isInitialized) {
               updateManager.resumeImmediateUpdateIfNeeded()
-              checkAndTriggerAutoUpdate()
           }
       }
 

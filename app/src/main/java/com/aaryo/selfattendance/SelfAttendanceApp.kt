@@ -241,4 +241,13 @@ class SelfAttendanceApp : Application() {
             Log.e("AppInit", "Notification init failed", e)
         }
     }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        try {
+            AdsController.onTrimMemory(level)
+        } catch (e: Exception) {
+            Log.w("AppMemory", "onTrimMemory cleanup skipped: ${e.message}")
+        }
+    }
 }
